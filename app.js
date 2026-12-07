@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.2';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -568,56 +568,134 @@ function findDate(text) {
   if (!s || iso(pd(s)) !== s) return null;
   return Math.abs(pd(s) - pd(today())) / 864e5 <= 62 ? s : null;
 }
-function parseOCR(data, canvas) {
-  const keys = S.menus.map(m => ({ m, k: letters(m.name) }));
-  const rows = new Map(), un = []; let pending = null;
-  const union = (a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+function contain(a, b) { // berapa bagian teks a ada di dalam b
+  if (a.length < 2) return 0; const A = bigrams(a), B = bigrams(b); let inter = 0;
+  for (const [k, v] of A) inter += Math.min(v, B.get(k) || 0); return inter / (a.length - 1);
+}
+function matchTargets() {
+  const t = S.menus.map(m => ({ m, k: letters(m.name), off: m.active === false ? 0.05 : 0 })), fams = {};
+  S.menus.forEach(m => { const mm = m.name.match(/^(.*?)\s*\((.+)\)\s*$/); if (mm && m.active !== false) (fams[letters(mm[1])] = fams[letters(mm[1])] || []).push({ m, v: letters(mm[2]) }); });
+  Object.entries(fams).forEach(([k, vs]) => { if (vs.length > 1) t.push({ fam: vs, k, off: 0 }); });
+  return t;
+}
+const QWORD = /^(Q[UV]AN\w*|QTY|JUMLAH)$/i, TWORD = /^(TOTAL|TOT)$/i;
+function prepLine(ln) {
+  const toks = (ln.words || []).map(w => ({ w, t: (w.text || '').trim() })).filter(o => o.t);
+  if (!toks.length) return null;
+  toks.forEach(o => { o.price = isPrice(o.t); o.q = o.price ? null : qtyTok(o.t); });
+  let qPick = null;
+  toks.forEach((o, i) => {
+    if (/^[xX×@]$/.test(o.t)) { if (toks[i - 1] && toks[i - 1].q) toks[i - 1].q.x = true; o.q = null; }
+    else if (/^@/.test(o.t) && toks[i - 1] && toks[i - 1].q) toks[i - 1].q.x = true;
+    if (QWORD.test(o.t.replace(/[^A-Za-z]/g, ''))) { const nx = toks.slice(i + 1, i + 3).find(x => x.q); if (nx) qPick = nx; }
+  });
+  const nameToks = toks.filter(o => !o.price && !o.q && /[A-Za-z]/.test(o.t) && !/\d/.test(o.t) && !QWORD.test(o.t.replace(/[^A-Za-z]/g, '')) && !TWORD.test(o.t.replace(/[^A-Za-z]/g, '')));
+  const nameRaw = nameToks.map(o => o.t).join(' ');
+  const nm = letters(fixLetters(nameRaw)), cands = toks.filter(o => o.q);
+  const text = (ln.text || '').trim().replace(/\s+/g, ' ');
+  return { ln, toks, nm, name: nm.slice(0, 60), cands, pick: qPick || cands.find(o => o.q.x) || cands[0] || null, qRow: !!qPick, text, all: letters(fixLetters(text)), bbox: ln.bbox };
+}
+function bestTarget(L, targets) {
+  const al = S.alias && S.alias[L.name] && menuById(S.alias[L.name]);
+  if (al) return { t: { m: al }, s: 1, second: 0 };
+  let best = null, second = 0;
+  if (L.nm.length >= 4) for (const t of targets) {
+    const sc = nameScore(L.nm, t.k) - t.off;
+    if (!best || sc > best.s) { second = best ? best.s : 0; best = { t, s: sc }; } else if (sc > second) second = sc;
+  }
+  if (best) best.second = second;
+  return best;
+}
+function pickVariant(fam, all) {
+  let b = null, s2 = 0;
+  for (const v of fam) { const c = contain(v.v, all); if (!b || c > b.c) { s2 = b ? b.c : 0; b = { v, c }; } else if (c > s2) s2 = c; }
+  return b && b.c >= 0.75 && b.c - s2 >= 0.15 ? b.v : null;
+}
+// Angka yang kurang yakin dibaca ulang khusus sebagai angka. Kalau hasilnya sama & yakin, tidak perlu ditandai.
+async function verifyNumbers(lines, worker) {
+  const todo = lines.filter(L => L.pick && !L.pick.q.mapped && L.pick.w.confidence < 85 && L.pick.w.bbox).slice(0, 25);
+  if (!todo.length) return;
+  try {
+    await worker.setParameters({ tessedit_pageseg_mode: '8', tessedit_char_whitelist: '0123456789' });
+    for (const L of todo) {
+      const b = L.pick.w.bbox, h = b.y1 - b.y0, pad = Math.round(h * 0.5);
+      const rect = { left: Math.max(0, b.x0 - pad), top: Math.max(0, b.y0 - pad), width: b.x1 - b.x0 + 2 * pad, height: h + 2 * pad };
+      const { data } = await worker.recognize(SCAN_CANVAS, { rectangle: rect });
+      const t = (data.text || '').replace(/\D/g, '');
+      if (t && +t === L.pick.q.n && data.confidence >= 80) L.pick.w = Object.assign({}, L.pick.w, { confidence: 99 });
+      else if (t && +t !== L.pick.q.n) L.pick.q.mapped = true; // dua bacaan berbeda → wajib dicek
+    }
+  } catch (e) { console.warn('verify', e); }
+  finally { await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' }); }
+}
+let SCAN_CANVAS = null;
+async function parseOCR(data, canvas, worker) {
+  const targets = matchTargets();
+  const rows = new Map(), un = [];
+  const union = (a, b) => (!a ? b : !b ? a : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
   const add = (m, qty, flag, bbox, text, name) => {
     let r = rows.get(m.id);
     if (!r) rows.set(m.id, r = { m, qty: null, flag: false, bbox: null, texts: [], names: [], ord: rows.size });
     if (qty != null) r.qty = (r.qty || 0) + qty;
     r.texts.push(text); if (name) r.names.push(name);
-    if (flag) { r.flag = true; if (!r.bbox) r.bbox = bbox; }
+    if (flag) { r.flag = true; r.bbox = union(r.bbox, bbox); }
   };
-  const flushPending = () => { if (pending) { add(pending.m, null, true, pending.bbox, pending.text, pending.name); pending = null; } };
-  for (const ln of data.lines || []) {
-    const toks = (ln.words || []).map(w => ({ w, t: (w.text || '').trim() })).filter(o => o.t);
-    if (!toks.length) continue;
-    toks.forEach(o => { o.price = isPrice(o.t); o.q = o.price ? null : qtyTok(o.t); });
-    toks.forEach((o, i) => {
-      if (/^[xX×@]$/.test(o.t)) { if (toks[i - 1] && toks[i - 1].q) toks[i - 1].q.x = true; o.q = null; }
-      else if (/^@/.test(o.t) && toks[i - 1] && toks[i - 1].q) toks[i - 1].q.x = true;
-    });
-    const nameRaw = toks.filter(o => !o.price && !o.q && /[A-Za-z]/.test(o.t)).map(o => o.t).join(' ');
-    const nm = letters(fixLetters(nameRaw)), name = nm.slice(0, 60);
-    const cands = toks.filter(o => o.q);
-    const pick = cands.find(o => o.q.x) || cands[0] || null;
-    const text = (ln.text || '').trim().replace(/\s+/g, ' ');
-    let best = null, second = 0;
-    const al = S.alias && S.alias[name] && menuById(S.alias[name]);
-    if (al) best = { m: al, s: 1 };
-    else if (nm.length >= 4) for (const { m, k } of keys) {
-      const sc = nameScore(nm, k) - (m.active === false ? 0.05 : 0);
-      if (!best || sc > best.s) { second = best ? best.s : 0; best = { m, s: sc }; } else if (sc > second) second = sc;
+  const numUnsure = (L, p) => p.w.confidence < 75 || p.q.mapped || (!L.qRow && L.cands.length > 1 && !p.q.x);
+  const nameUnsure = b => b.s < 0.8 || (b.s < 0.999 && b.second >= b.s - 0.02);
+  const isSkip = L => SKIP_RX.test(' ' + fixLetters(L.text).toUpperCase().replace(/[^A-Z ]/g, ' ') + ' ');
+  const lines = (data.lines || []).map(prepLine).filter(Boolean);
+  SCAN_CANVAS = canvas; if (worker) await verifyNumbers(lines, worker); SCAN_CANVAS = null;
+  const tableMode = lines.filter(L => L.qRow).length >= 2;
+
+  if (tableMode) {
+    // Laporan "All Items": baris menu = "Nama  Quantity  N  Total"; baris di bawahnya = pilihan/varian
+    let started = !lines.some(L => L.all === 'ALLITEMS'), parent = null;
+    const closeParent = () => {
+      if (!parent) return; const P = parent; parent = null;
+      const sum = [...P.got.values()].reduce((a, g) => a + g.q, 0);
+      if (!P.got.size) { add(P.fam[0].m, P.total, true, P.bbox, P.text, null); return; }
+      for (const [mid, g] of P.got) add(menuById(mid), g.q, P.flag || g.flag || sum !== P.total, union(P.bbox, g.bbox), P.text + ' · ' + g.text, null);
+    };
+    for (const L of lines) {
+      if (!started) { if (L.all === 'ALLITEMS') started = true; continue; }
+      if (L.all.startsWith('ALLITEMOPTION')) break;
+      if (L.qRow) {
+        closeParent();
+        const b = bestTarget(L, targets);
+        if (!b || b.s < 0.6) { if (L.nm.length >= 3 && un.length < 10) un.push({ qty: L.pick.q.n, text: L.text, name: L.name, bbox: L.bbox }); continue; }
+        const fl = numUnsure(L, L.pick) || nameUnsure(b);
+        if (b.t.fam) parent = { fam: b.t.fam, total: L.pick.q.n, flag: fl, bbox: L.bbox, text: L.text, got: new Map() };
+        else add(b.t.m, L.pick.q.n, fl, L.bbox, L.text, L.name);
+      } else if (parent && L.pick) {
+        const v = pickVariant(parent.fam, L.all); if (!v) continue;
+        const g = parent.got.get(v.m.id) || { q: 0, flag: false, bbox: null, text: L.text };
+        g.q += L.pick.q.n; g.flag = g.flag || numUnsure(L, L.pick); g.bbox = union(g.bbox, L.bbox); parent.got.set(v.m.id, g);
+      }
     }
-    const skip = SKIP_RX.test(' ' + fixLetters(text).toUpperCase().replace(/[^A-Z ]/g, ' ') + ' ');
-    const strong = best && best.s >= 0.6 && !(skip && best.s < 0.85);
-    if (strong) {
-      flushPending();
-      if (!pick) { pending = { m: best.m, bbox: ln.bbox, text, name }; continue; }
-      const nameUnsure = best.s < 0.8 || (best.s < 0.999 && second >= best.s - 0.02);
-      const numUnsure = pick.w.confidence < 75 || pick.q.mapped || (cands.length > 1 && !pick.q.x);
-      add(best.m, pick.q.n, nameUnsure || numUnsure, ln.bbox, text, name);
-    } else if (pending && pick && nm.length < 4) {
-      // nama di satu baris, jumlah di baris berikutnya (mis. "2 x 35.000")
-      const p = pending; pending = null;
-      add(p.m, pick.q.n, pick.w.confidence < 75 || pick.q.mapped, union(p.bbox, ln.bbox), p.text + ' · ' + text, p.name);
-    } else {
-      flushPending();
-      if (pick && nm.length >= 3 && !skip && un.length < 10) un.push({ qty: pick.q.n, text, name, bbox: ln.bbox });
+    closeParent();
+  } else {
+    // Struk biasa: satu baris = nama menu + jumlah (atau jumlah di baris berikutnya)
+    let pending = null;
+    const flushPending = () => { if (pending) { add(pending.m, null, true, pending.bbox, pending.text, pending.name); pending = null; } };
+    for (const L of lines) {
+      const b = bestTarget(L, targets), skip = isSkip(L);
+      const strong = b && b.s >= 0.6 && !(skip && b.s < 0.85);
+      let m = null, viaFam = false;
+      if (strong) { if (b.t.fam) { const v = pickVariant(b.t.fam, L.all); m = v ? v.m : b.t.fam[0].m; viaFam = !v; } else m = b.t.m; }
+      if (strong) {
+        flushPending();
+        if (!L.pick) { pending = { m, bbox: L.bbox, text: L.text, name: viaFam ? null : L.name }; continue; }
+        add(m, L.pick.q.n, viaFam || nameUnsure(b) || numUnsure(L, L.pick), L.bbox, L.text, viaFam ? null : L.name);
+      } else if (pending && L.pick && L.nm.length < 4) {
+        const p = pending; pending = null;
+        add(p.m, L.pick.q.n, L.pick.w.confidence < 75 || L.pick.q.mapped, union(p.bbox, L.bbox), p.text + ' · ' + L.text, p.name);
+      } else {
+        flushPending();
+        if (L.pick && L.nm.length >= 3 && !skip && un.length < 10) un.push({ qty: L.pick.q.n, text: L.text, name: L.name, bbox: L.bbox });
+      }
     }
+    flushPending();
   }
-  flushPending();
   const list = [...rows.values()].sort((a, b) => a.ord - b.ord);
   list.forEach(r => { if (r.flag && r.bbox) r.crop = cropLine(canvas, r.bbox); });
   un.forEach(u => { u.crop = cropLine(canvas, u.bbox); });
@@ -640,7 +718,8 @@ async function runScan(file) {
     const w = await getWorker();
     stat('Membaca foto…'); bar(25);
     const { data } = await w.recognize(canvas);
-    const res = parseOCR(data, canvas);
+    stat('Memeriksa angka…'); bar(97);
+    const res = await parseOCR(data, canvas, w);
     SCAN = Object.assign(res, { target: date, thumb, canvas, mode: 'set' });
     if (!$('#sheet').classList.contains('on')) return; // dibatalkan
     scanReview();
