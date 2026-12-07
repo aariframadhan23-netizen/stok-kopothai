@@ -1,9 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#2F4A3A"/>
-  <g fill="none" stroke="#F5F3E7" stroke-width="22" stroke-linejoin="round" stroke-linecap="round">
-    <path d="M136 196 L256 142 L376 196 L256 250 Z"/>
-    <path d="M136 256 L256 310 L376 256"/>
-    <path d="M136 316 L256 370 L376 316"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="0.8" cy="0.1" r="1.2">
+      <stop offset="0" stop-color="#3A4560"/><stop offset="0.55" stop-color="#1C2230"/><stop offset="1" stop-color="#131722"/>
+    </radialGradient>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#E2B66A"/><stop offset="1" stop-color="#A57732"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="256" cy="230" r="150" fill="none" stroke="#C99A4B" stroke-opacity=".22" stroke-width="3"/>
+  <g fill="none" stroke="url(#g)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M156 178 L256 134 L356 178 L256 222 Z"/>
+    <path d="M156 230 L256 274 L356 230"/>
+    <path d="M156 282 L256 326 L356 282"/>
   </g>
-  <text x="256" y="440" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="54" letter-spacing="4" fill="#E9C55A">KO PO THAI</text>
+  <text x="256" y="418" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="10" fill="#E8C88E">KO PO THAI</text>
 </svg>

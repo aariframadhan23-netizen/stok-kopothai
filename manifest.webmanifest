@@ -1,14 +1,14 @@
 {
   "name": "Stok KO PO THAI",
   "short_name": "Stok KPT",
-  "description": "Catat stok masuk-keluar dapur KO PO THAI, bisa tanpa internet.",
+  "description": "Catat stok masuk-keluar dapur KO PO THAI, untuk seluruh tim, bisa tanpa internet.",
   "lang": "id",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F5F3E7",
-  "theme_color": "#2F4A3A",
+  "background_color": "#F4F3F0",
+  "theme_color": "#1C2230",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
