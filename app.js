@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -17,7 +17,7 @@ const DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const DAYS_S = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const CEK = { '': 'Belum dicek', 'Sesuai': 'Sesuai', 'Janggal/Rancu': 'Janggal' };
-const FLD = { in: 'Masuk', use: 'Pakai', ev: 'Event', sp: 'Rusak' };
+const FLD = { in: 'Masuk', use: 'Keluar', ev: 'Event', sp: 'Rusak', aw: 'Stok awal' };
 
 /* ---------- utilitas ---------- */
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -47,11 +47,12 @@ const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(
 
 /* ---------- data lokal ---------- */
 let S = null, M = null;
-const emptyState = () => ({ v: 2, name: 'KO PO THAI', start: today(), cfgStart: null, items: [], open: {}, menus: [], days: {} });
+const emptyState = () => ({ v: 2, name: 'KO PO THAI', start: today(), cfgStart: null, items: [], open: {}, menus: [], days: {}, alias: {} });
 const emptyMeta = () => ({ cursor: 0, pending: {}, ts: {}, user: '', pin: '', dev: uid('d'), lastSync: 0, err: '', log: [] });
 function load() {
   try { S = JSON.parse(localStorage.getItem(KEY)) || emptyState(); } catch (e) { S = emptyState(); }
   try { M = Object.assign(emptyMeta(), JSON.parse(localStorage.getItem(META)) || {}); } catch (e) { M = emptyMeta(); }
+  if (!S.alias) S.alias = {};
 }
 let saveTimer = null;
 function save(now) {
@@ -92,6 +93,7 @@ function applyOp(k, v) {
   else if (t === 'sale') { const dy = dayRec(p[1], true); if (+v) dy.sales[p[2]] = +v; else delete dy.sales[p[2]]; }
   else if (t === 'cek') dayRec(p[1], true).cek = v || '';
   else if (t === 'note') dayRec(p[1], true).note = v || '';
+  else if (t === 'alias') { const k = p.slice(1).join(':'); if (v) S.alias[k] = v; else delete S.alias[k]; }
   else if (t === 'cfg') { if (p[1] === 'name') S.name = v || 'KO PO THAI'; if (p[1] === 'start') S.cfgStart = v || null; }
 }
 function setMany(list) {
@@ -163,7 +165,7 @@ function setNet() {
 }
 
 /* ---------- mesin hitung stok ----------
-   awal = sisa kemarin · sisa buku = awal + masuk − pakai − event − rusak
+   awal = sisa kemarin · sisa buku = awal + masuk − keluar − rusak − event
    sisa = hitung fisik akhir hari (kalau ada) · koreksi = fisik − sisa buku */
 let L = null;
 const invalidate = () => { L = null; };
@@ -251,7 +253,7 @@ function dayIssues(d) {
     for (const id of Object.keys(nd)) {
       const it = itemById(id); if (!it) continue;
       const u = R(id, d).use, diff = rnd(u - nd[id]);
-      if (Math.abs(diff) >= 0.01) out.push({ t: diff > 0 ? 'red' : 'gold', it, msg: diff > 0 ? `Pakai ${fmt(u)}, seharusnya ${fmt(nd[id])} → boros ${fmt(diff)} ${it.unit}.` : `Pakai ${fmt(u)}, seharusnya ${fmt(nd[id])} → kurang dicatat ${fmt(-diff)} ${it.unit}.` });
+      if (Math.abs(diff) >= 0.01) out.push({ t: diff > 0 ? 'red' : 'gold', it, msg: diff > 0 ? `Keluar ${fmt(u)}, seharusnya ${fmt(nd[id])} → boros ${fmt(diff)} ${it.unit}.` : `Keluar ${fmt(u)}, seharusnya ${fmt(nd[id])} → kurang dicatat ${fmt(-diff)} ${it.unit}.` });
     }
   }
   return out;
@@ -340,13 +342,13 @@ function itemSheet(id) {
   const rows = []; for (let i = ti; i >= 0 && i > ti - 14; i--) rows.push([l.dates[i], l.by[id][i]]);
   openSheet(it.name, `
     <div class="row"><div class="grow"><div class="eyebrow">Stok sekarang</div><div class="bignum ${s.st < 0 ? 'neg' : ''}">${fmt(s.st)} <span>${esc(it.unit)}</span></div></div>
-    <div class="right"><span class="badge ${s.cls}">${s.label}</span><div class="small muted" style="margin-top:6px">Rata² pakai ${fmt(s.avg)}/hari</div></div></div>
+    <div class="right"><span class="badge ${s.cls}">${s.label}</span><div class="small muted" style="margin-top:6px">Rata² keluar ${fmt(s.avg)}/hari</div></div></div>
     <h3>Catat cepat · ${fshort(today())}</h3>
-    <div class="seg" id="qtype"><button class="on" data-q="in">Masuk</button><button data-q="use">Pakai</button><button data-q="ev">Event</button><button data-q="sp">Rusak</button></div>
+    <div class="seg" id="qtype"><button class="on" data-q="in">Masuk</button><button data-q="use">Keluar</button><button data-q="sp">Rusak</button><button data-q="ev">Event</button></div>
     <div class="row"><input class="f" id="qnum" inputmode="decimal" placeholder="Jumlah (${esc(it.unit)})"><button class="btn pri" data-act="quick" data-id="${id}">Tambah</button></div>
     <h3>Riwayat 14 hari</h3>
-    <div class="tbl-wrap"><table class="t"><thead><tr><th>Tanggal</th><th>Awal</th><th>Masuk</th><th>Keluar</th><th>Sisa</th></tr></thead><tbody>
-    ${rows.map(([d, r]) => `<tr><td>${DAYS_S[pd(d).getDay()]} ${fshort(d)}</td><td>${fmt(r.open)}</td><td class="${r.in ? 'pos' : 'z'}">${r.in ? '+' + fmt(r.in) : '–'}</td><td class="${(r.use + r.ev + r.sp) ? '' : 'z'}">${(r.use + r.ev + r.sp) ? '−' + fmt(r.use + r.ev + r.sp) : '–'}</td><td>${r.adj ? `<span class="badge b-blue">${fsign(r.adj)}</span> ` : ''}<b class="${r.close < 0 ? 'neg' : ''}">${fmt(r.close)}</b></td></tr>`).join('')}
+    <div class="tbl-wrap"><table class="t"><thead><tr><th>Tanggal</th><th>Awal</th><th>Masuk</th><th>Keluar</th><th>Rusak/Ev</th><th>Sisa</th></tr></thead><tbody>
+    ${rows.map(([d, r]) => `<tr><td>${DAYS_S[pd(d).getDay()]} ${fshort(d)}</td><td>${fmt(r.open)}</td><td class="${r.in ? 'pos' : 'z'}">${r.in ? '+' + fmt(r.in) : '–'}</td><td class="${r.use ? '' : 'z'}">${r.use ? '−' + fmt(r.use) : '–'}</td><td class="${(r.ev + r.sp) ? 'neg' : 'z'}">${(r.ev + r.sp) ? '−' + fmt(r.ev + r.sp) : '–'}</td><td>${r.adj ? `<span class="badge b-blue">${fsign(r.adj)}</span> ` : ''}<b class="${r.close < 0 ? 'neg' : ''}">${fmt(r.close)}</b></td></tr>`).join('')}
     </tbody></table></div>${rows.some(([, r]) => r.adj) ? '<p class="small muted">Angka biru = koreksi dari hitung fisik.</p>' : ''}
     <h3>Pengaturan barang</h3>${itemForm(it)}`);
 }
@@ -365,13 +367,27 @@ function itemForm(it) {
 }
 
 /* ================= CATAT ================= */
+/* Stok awal hari ini = sisa akhir kemarin. Mengubahnya = mencatat hitung fisik akhir kemarin
+   (atau stok pembukaan kalau ini hari pertama). Dikosongkan = kembali ke hitungan otomatis. */
+function awalFixed(id, d) {
+  if (d <= S.start) return S.open[id] != null && S.open[id] !== 0;
+  const py = S.days[addDays(d, -1)]; return !!(py && py.op[id] != null);
+}
+function setAwal(id, d, raw) {
+  const empty = String(raw).trim() === '', v = num(raw);
+  if (d <= S.start) { set(`open:${id}`, empty ? 0 : v); return; }
+  const prev = addDays(d, -1), py = S.days[prev], has = !!(py && py.op[id] != null);
+  const book = R(id, prev).book;
+  if (empty || Math.abs(v - book) < 1e-9) { if (has) set(`op:${prev}:${id}`, null); }
+  else set(`op:${prev}:${id}`, v);
+}
 function vInput(v) {
   if (!S.items.length) { v.innerHTML = `<div class="pagehead"><h2>Catat</h2></div>${emptyData()}`; return; }
   const dy = dayRec(cur.date) || { cek: '', note: '' };
   v.innerHTML = `
   ${dateBar()}
   <div class="seg"><button data-mode="mv" class="${cur.mode === 'mv' ? 'on' : ''}">Masuk & Keluar</button><button data-mode="op" class="${cur.mode === 'op' ? 'on' : ''}">Hitung Fisik</button></div>
-  <p class="hint">${cur.mode === 'mv' ? 'Isi angka dari buku dapur. <b>Sisa</b> langsung terhitung, tersimpan, dan terkirim ke tim.' : 'Isi hasil hitung barang di akhir hari (sisa nyata). Kosongkan kalau tidak dihitung.'}</p>
+  <p class="hint">${cur.mode === 'mv' ? 'Isi angka dari buku dapur. <b>Stok awal</b> otomatis dari sisa kemarin (boleh diubah kalau beda). <b>Sisa</b> langsung terhitung & terkirim ke tim.' : 'Isi hasil hitung barang di akhir hari (sisa nyata). Kosongkan kalau tidak dihitung.'}</p>
   ${searchBox('Cari barang…')}
   ${catChips(`<button class="chip ${cur.filled ? 'on' : ''}" data-act="filled">Yang terisi</button>`)}
   <div class="stack" id="inList"></div>
@@ -396,9 +412,10 @@ function renderInList() {
     if (cur.mode === 'mv') {
       const m = (dy && dy.mv[it.id]) || {};
       const f = (k, lb) => `<label class="${k}"><span>${lb}</span><input data-f="${k}" inputmode="decimal" enterkeyhint="next" value="${ival(m[k])}" placeholder="0"></label>`;
+      const awFix = awalFixed(it.id, cur.date);
       return `<div class="card it ${dy && dy.mv[it.id] ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small></div>
-        <div class="flow">Awal <b>${fmt(r.open)}</b><span class="arr">→</span><span class="sisa">Sisa <b class="${r.book < 0 ? 'neg' : ''}">${fmt(r.book)}</b></span></div></div>
-        <div class="g4">${f('in', 'Masuk')}${f('use', 'Pakai')}${f('ev', 'Event')}${f('sp', 'Rusak')}</div></div>`;
+        <div class="flow"><span class="sisa">Sisa <b class="${r.book < 0 ? 'neg' : ''}">${fmt(r.book)}</b></span></div></div>
+        <div class="g5"><label class="aw ${awFix ? 'fix' : ''}"><span>Stok awal</span><input data-f="aw" inputmode="decimal" enterkeyhint="next" value="${String(rnd(r.open)).replace('.', ',')}"></label>${f('in', 'Masuk')}${f('use', 'Keluar')}${f('sp', 'Rusak')}${f('ev', 'Event')}</div></div>`;
     }
     const ph = dy && dy.op[it.id] != null ? dy.op[it.id] : '';
     return `<div class="card it ${ph !== '' ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small></div></div>
@@ -412,6 +429,7 @@ function updateCard(card) {
   if (cur.mode === 'mv') {
     const b = card.querySelector('.sisa b'); b.textContent = fmt(r.book); b.classList.toggle('neg', r.book < 0);
     card.classList.toggle('filled', !!(dy && dy.mv[id]));
+    const aw = card.querySelector('label.aw'); if (aw) aw.classList.toggle('fix', awalFixed(id, cur.date));
   } else {
     const has = dy && dy.op[id] != null; const b = card.querySelector('.sel');
     b.textContent = has ? fsign(r.adj) : '–'; b.className = 'sel ' + (r.adj > 0 ? 'pos' : r.adj < 0 ? 'neg' : '');
@@ -429,6 +447,7 @@ let issueTimer = null;
 function onMvInput(inp) {
   const card = inp.closest('.it'); const id = card.dataset.id; const f = inp.dataset.f;
   if (f === 'ph') set(`op:${cur.date}:${id}`, inp.value.trim() === '' ? null : num(inp.value));
+  else if (f === 'aw') setAwal(id, cur.date, inp.value);
   else set(`mv:${cur.date}:${id}:${f}`, num(inp.value));
   updateCard(card);
   clearTimeout(issueTimer); issueTimer = setTimeout(renderIssues, 400);
@@ -441,10 +460,11 @@ function vJual(v) {
   v.innerHTML = `
   ${dateBar()}
   <div class="bigtotal"><b id="stotal">${fmt(salesTotal(cur.date))}</b><span>porsi terjual (bon kasir)</span></div>
+  <button class="btn gold block scanbtn" data-act="scan"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Isi dari foto struk</button>
   <div class="list">${menus.length ? menus.map(m => { const q = dy ? +dy.sales[m.id] || 0 : 0; return `<div class="mi" data-mid="${m.id}"><div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">${m.recipe.length ? m.recipe.map(r => `${fmt(r.qty)} ${esc((itemById(r.item) || {}).name || '?')}`).join(' · ') : 'tanpa resep bahan'}</div></div>
     <div class="stepper"><button data-act="sdec">−</button><input data-s="1" inputmode="numeric" value="${q || ''}" placeholder="0"><button data-act="sinc">+</button></div></div>`; }).join('') : '<div class="empty">Belum ada menu.</div>'}</div>
   <h3>Pemakaian bahan: seharusnya vs dicatat</h3>
-  <p class="hint">Seharusnya = penjualan × resep. Dicatat = kolom <b>Pakai</b> di menu Catat.</p>
+  <p class="hint">Seharusnya = penjualan × resep. Dicatat = kolom <b>Keluar</b> di menu Catat.</p>
   <div id="cmp"></div>
   <div style="margin-top:12px"><button class="btn sm" data-act="go" data-to="more" data-more="resep">Atur resep per menu</button></div>
   <div style="height:16px"></div>`;
@@ -466,6 +486,212 @@ function setSale(mid, q, row) {
   if (row) { const inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = q || ''; }
   $('#stotal').textContent = fmt(salesTotal(cur.date));
   renderCmp();
+}
+
+/* ================= SCAN FOTO STRUK =================
+   Foto laporan/struk kasir dibaca langsung di HP (Tesseract, gratis, tanpa kunci API).
+   Setiap baris dicocokkan ke nama menu; angka yang kurang jelas diberi tanda "cek"
+   beserta potongan fotonya supaya bisa dicocokkan cepat. */
+const TESS_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let tessWorker = null, tessLoading = null, scanProg = null, SCAN = null;
+const SKIP_RX = /\b(SUB ?TOTAL|TOTAL|GRAND|PAJAK|TAX|PB ?1|SERVICE|SERVIS|DISKON|DISC|DISCOUNT|CASH|TUNAI|KEMBALI|KEMBALIAN|BAYAR|PAYMENT|QRIS|DEBIT|KREDIT|CARD|KASIR|CASHIER|TANGGAL|DATE|JAM|TIME|ORDER|MEJA|TABLE|STRUK|RECEIPT|TERIMA|THANK|QTY|HARGA|PRICE|JUMLAH|AMOUNT|ROUNDING|PEMBULATAN|TRANSAKSI|PELANGGAN)\b/;
+function loadScript(src) {
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('load')); document.head.appendChild(s); });
+}
+function getWorker() {
+  if (tessWorker) return Promise.resolve(tessWorker);
+  if (!tessLoading) tessLoading = (async () => {
+    if (!window.Tesseract) await loadScript(TESS_URL);
+    const w = await Tesseract.createWorker('eng', 1, { logger: m => scanProg && scanProg(m) });
+    await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+    tessWorker = w; return w;
+  })().catch(e => { tessLoading = null; throw e; });
+  return tessLoading;
+}
+async function prepImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const k = Math.min(4000 / Math.max(w, h), 2000 / w, Math.max(1, 1600 / w));
+    const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(img, 0, 0, c.width, c.height);
+    // abu-abu + perjelas kontras (kertas struk sering kusam / kena bayangan)
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, hist = new Uint32Array(256), n = p.length / 4;
+    for (let i = 0; i < p.length; i += 4) { const g = (p[i] * 299 + p[i + 1] * 587 + p[i + 2] * 114) / 1000 | 0; p[i] = g; hist[g]++; }
+    let lo = 0, hi = 255, acc = 0;
+    for (; lo < 254; lo++) { acc += hist[lo]; if (acc > n * 0.01) break; }
+    acc = 0; for (; hi > lo + 1; hi--) { acc += hist[hi]; if (acc > n * 0.05) break; }
+    const sc = 255 / Math.max(1, hi - lo);
+    for (let i = 0; i < p.length; i += 4) { let v = (p[i] - lo) * sc; v = v < 0 ? 0 : v > 255 ? 255 : v; p[i] = p[i + 1] = p[i + 2] = v; }
+    x.putImageData(d, 0, 0);
+    return c;
+  } finally { URL.revokeObjectURL(url); }
+}
+function canvasThumb(c, w) { const t = document.createElement('canvas'); const k = w / c.width; t.width = w; t.height = Math.round(c.height * k); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return t.toDataURL('image/jpeg', 0.7); }
+function cropLine(c, b) {
+  const pad = 6, x0 = Math.max(0, b.x0 - pad), y0 = Math.max(0, b.y0 - pad), x1 = Math.min(c.width, b.x1 + pad), y1 = Math.min(c.height, b.y1 + pad);
+  const w = x1 - x0, h = y1 - y0; if (w < 4 || h < 4) return '';
+  const H = 48, k = Math.min(H / h, 640 / w); const t = document.createElement('canvas');
+  t.width = Math.round(w * k); t.height = Math.round(h * k); t.getContext('2d').drawImage(c, x0, y0, w, h, 0, 0, t.width, t.height);
+  return t.toDataURL('image/jpeg', 0.8);
+}
+const fixLetters = s => s.replace(/0/g, 'O').replace(/1|\|/g, 'I').replace(/5/g, 'S').replace(/8/g, 'B');
+const letters = s => String(s).toUpperCase().replace(/[^A-Z]/g, '');
+const aliasKey = raw => letters(fixLetters(raw)).slice(0, 60);
+function bigrams(s) { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const b = s.substr(i, 2); m.set(b, (m.get(b) || 0) + 1); } return m; }
+function nameScore(a, b) { // a = teks struk, b = nama menu
+  if (a.length < 2 || b.length < 2) return 0;
+  const A = bigrams(a), B = bigrams(b); let inter = 0; for (const [k, v] of A) inter += Math.min(v, B.get(k) || 0);
+  const na = a.length - 1, nb = b.length - 1;
+  return 0.5 * (2 * inter / (na + nb)) + 0.5 * (inter / na);
+}
+function qtyTok(t) {
+  let s = t.replace(/^[(\[]+|[)\]:;.,]+$/g, ''), x = false;
+  if (s.length > 1 && /^[xX×]/.test(s)) { s = s.slice(1); x = true; }
+  if (s.length > 1 && /[xX×]$/.test(s)) { s = s.slice(0, -1); x = true; }
+  if (/^\d{1,3}$/.test(s)) return { n: +s, x, mapped: false };
+  const m = s.replace(/[Oo]/g, '0').replace(/[Il|!]/g, '1').replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2');
+  if (/\d/.test(s) && /^\d{1,3}$/.test(m)) return { n: +m, x, mapped: true };
+  return null;
+}
+const isPrice = t => /\d[.,]\d{3}/.test(t) || /^rp/i.test(t) || /\d{4,}/.test(t.replace(/[.,]/g, ''));
+function findDate(text) {
+  let s = null, m = text.match(/\b(\d{1,2})[\/\-.](\d{1,2})[\/\-.](20\d{2}|\d{2})\b/);
+  if (m) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; s = `${y}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`; }
+  else if ((m = text.match(/\b(\d{1,2})\s+(JAN|FEB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AUG|SEP|OKT|OCT|NOV|DES|DEC)[A-Z]*\.?\s+(20\d{2})\b/i))) {
+    const mi = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'], en = { MAY: 4, AUG: 7, OCT: 9, DEC: 11 };
+    const k = m[2].toUpperCase(); const mo = (en[k] ?? mi.indexOf(k)) + 1;
+    s = `${m[3]}-${String(mo).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+  }
+  if (!s || iso(pd(s)) !== s) return null;
+  return Math.abs(pd(s) - pd(today())) / 864e5 <= 62 ? s : null;
+}
+function parseOCR(data, canvas) {
+  const keys = S.menus.map(m => ({ m, k: letters(m.name) }));
+  const rows = new Map(), un = []; let pending = null;
+  const union = (a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+  const add = (m, qty, flag, bbox, text, name) => {
+    let r = rows.get(m.id);
+    if (!r) rows.set(m.id, r = { m, qty: null, flag: false, bbox: null, texts: [], names: [], ord: rows.size });
+    if (qty != null) r.qty = (r.qty || 0) + qty;
+    r.texts.push(text); if (name) r.names.push(name);
+    if (flag) { r.flag = true; if (!r.bbox) r.bbox = bbox; }
+  };
+  const flushPending = () => { if (pending) { add(pending.m, null, true, pending.bbox, pending.text, pending.name); pending = null; } };
+  for (const ln of data.lines || []) {
+    const toks = (ln.words || []).map(w => ({ w, t: (w.text || '').trim() })).filter(o => o.t);
+    if (!toks.length) continue;
+    toks.forEach(o => { o.price = isPrice(o.t); o.q = o.price ? null : qtyTok(o.t); });
+    toks.forEach((o, i) => {
+      if (/^[xX×@]$/.test(o.t)) { if (toks[i - 1] && toks[i - 1].q) toks[i - 1].q.x = true; o.q = null; }
+      else if (/^@/.test(o.t) && toks[i - 1] && toks[i - 1].q) toks[i - 1].q.x = true;
+    });
+    const nameRaw = toks.filter(o => !o.price && !o.q && /[A-Za-z]/.test(o.t)).map(o => o.t).join(' ');
+    const nm = letters(fixLetters(nameRaw)), name = nm.slice(0, 60);
+    const cands = toks.filter(o => o.q);
+    const pick = cands.find(o => o.q.x) || cands[0] || null;
+    const text = (ln.text || '').trim().replace(/\s+/g, ' ');
+    let best = null, second = 0;
+    const al = S.alias && S.alias[name] && menuById(S.alias[name]);
+    if (al) best = { m: al, s: 1 };
+    else if (nm.length >= 4) for (const { m, k } of keys) {
+      const sc = nameScore(nm, k) - (m.active === false ? 0.05 : 0);
+      if (!best || sc > best.s) { second = best ? best.s : 0; best = { m, s: sc }; } else if (sc > second) second = sc;
+    }
+    const skip = SKIP_RX.test(' ' + fixLetters(text).toUpperCase().replace(/[^A-Z ]/g, ' ') + ' ');
+    const strong = best && best.s >= 0.6 && !(skip && best.s < 0.85);
+    if (strong) {
+      flushPending();
+      if (!pick) { pending = { m: best.m, bbox: ln.bbox, text, name }; continue; }
+      const nameUnsure = best.s < 0.8 || (best.s < 0.999 && second >= best.s - 0.02);
+      const numUnsure = pick.w.confidence < 75 || pick.q.mapped || (cands.length > 1 && !pick.q.x);
+      add(best.m, pick.q.n, nameUnsure || numUnsure, ln.bbox, text, name);
+    } else if (pending && pick && nm.length < 4) {
+      // nama di satu baris, jumlah di baris berikutnya (mis. "2 x 35.000")
+      const p = pending; pending = null;
+      add(p.m, pick.q.n, pick.w.confidence < 75 || pick.q.mapped, union(p.bbox, ln.bbox), p.text + ' · ' + text, p.name);
+    } else {
+      flushPending();
+      if (pick && nm.length >= 3 && !skip && un.length < 10) un.push({ qty: pick.q.n, text, name, bbox: ln.bbox });
+    }
+  }
+  flushPending();
+  const list = [...rows.values()].sort((a, b) => a.ord - b.ord);
+  list.forEach(r => { if (r.flag && r.bbox) r.crop = cropLine(canvas, r.bbox); });
+  un.forEach(u => { u.crop = cropLine(canvas, u.bbox); });
+  return { rows: list, un, date: findDate(data.text || '') };
+}
+async function runScan(file) {
+  const date = cur.date;
+  openSheet('Scan foto struk', `<div class="sc-head"><div class="sc-thumb sk"></div><div class="grow"><b id="scStat">Menyiapkan foto…</b>
+    <div class="bar wide"><i id="scBar" style="width:4%"></i></div><p class="small muted" id="scSub">Pertama kali perlu ±10–20 detik untuk mengunduh pemindai.</p></div></div>`);
+  const stat = t => { const e = $('#scStat'); if (e) e.textContent = t; };
+  const bar = p => { const e = $('#scBar'); if (e) e.style.width = Math.round(p) + '%'; };
+  try {
+    const canvas = await prepImage(file);
+    const thumb = canvasThumb(canvas, 240);
+    const sk = $('#sheetBody .sc-thumb'); if (sk) sk.outerHTML = `<img class="sc-thumb" src="${thumb}">`;
+    scanProg = m => {
+      if (m.status === 'recognizing text') { stat(`Membaca foto… ${Math.round(m.progress * 100)}%`); bar(25 + m.progress * 75); const s = $('#scSub'); if (s) s.textContent = ''; }
+      else if (/load|initiali/i.test(m.status)) { stat('Menyiapkan pemindai…'); bar(5 + (m.progress || 0) * 20); }
+    };
+    const w = await getWorker();
+    stat('Membaca foto…'); bar(25);
+    const { data } = await w.recognize(canvas);
+    const res = parseOCR(data, canvas);
+    SCAN = Object.assign(res, { target: date, thumb, canvas, mode: 'set' });
+    if (!$('#sheet').classList.contains('on')) return; // dibatalkan
+    scanReview();
+  } catch (e) {
+    console.warn('scan', e);
+    stat(navigator.onLine ? 'Foto gagal dibaca.' : 'Scan foto perlu internet.');
+    const s = $('#scSub'); if (s) s.textContent = navigator.onLine ? 'Coba foto ulang: struk lurus, terang, tidak terpotong.' : 'Sambungkan internet lalu coba lagi. Angka tetap bisa diisi manual.';
+  } finally { scanProg = null; }
+}
+function menuOpts(sel, blank) {
+  const act = S.menus.filter(m => m.active !== false || m.id === sel);
+  return (blank ? `<option value="">${blank}</option>` : '') + act.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+}
+function scanReview() {
+  const R0 = SCAN, dy = S.days[R0.target] || { sales: {} };
+  const nFlag = R0.rows.filter(r => r.flag).length;
+  const row = (r, i) => { const prev = +dy.sales[r.m.id] || 0;
+    return `<div class="sc-row ${r.flag ? 'warn' : ''}" data-i="${i}"><div class="grow"><select class="msel" data-sc="m">${menuOpts(r.m.id)}</select>
+      <div class="meta">${r.flag ? '<span class="badge b-gold">cek</span>' : ''}${prev ? `sebelumnya ${fmt(prev)}` : ''}</div>
+      ${r.flag && r.crop ? `<img class="crop" src="${r.crop}" alt="">` : ''}</div>
+      <input class="sc-q" data-sc="q" inputmode="numeric" value="${r.qty ?? ''}" placeholder="?"></div>`; };
+  const unRow = (u, i) => `<div class="sc-row" data-u="${i}"><div class="grow"><select class="msel" data-sc="m">${menuOpts('', 'Abaikan baris ini')}</select>
+      ${u.crop ? `<img class="crop" src="${u.crop}" alt="">` : `<div class="meta">${esc(u.text)}</div>`}</div>
+      <input class="sc-q" data-sc="q" inputmode="numeric" value="${u.qty ?? ''}" placeholder="?"></div>`;
+  openSheet('Hasil scan struk', `
+    <div class="sc-head"><img class="sc-thumb" src="${R0.thumb}" data-act="scZoom" alt="Foto struk"><div class="grow">
+      <b>${R0.rows.length ? `${R0.rows.length} menu terbaca` : 'Tidak ada menu yang terbaca'}</b>
+      <div class="meta">${R0.rows.length ? (nFlag ? `<span class="badge b-gold">${nFlag} perlu dicek</span> ` : '<span class="badge b-ok">Semua jelas</span> ') : ''}untuk ${fdate(R0.target, 1)}</div></div></div>
+    ${R0.date && R0.date !== R0.target ? `<div class="banner"><div class="grow">Tanggal di struk: <b>${fdate(R0.date)}</b></div><button class="btn sm" data-act="scDate">Pakai tanggal ini</button></div>` : ''}
+    ${R0.rows.length ? `<div class="seg" id="scMode"><button class="${R0.mode === 'set' ? 'on' : ''}" data-scm="set">Ganti angka</button><button class="${R0.mode === 'add' ? 'on' : ''}" data-scm="add">Tambahkan ke yang ada</button></div>
+    <div class="list" id="scRows">${R0.rows.map(row).join('')}</div>` : '<div class="card empty" style="margin-top:12px">Coba foto ulang: struk lurus, terang, dan tidak terpotong. Atau isi angka manual.</div>'}
+    ${R0.un.length ? `<details class="sc-un" ${R0.rows.length ? '' : 'open'}><summary>${R0.un.length} baris tidak dikenali</summary><div class="list">${R0.un.map(unRow).join('')}</div></details>` : ''}
+    <div class="btns"><button class="btn gold block" data-act="scSave">Simpan ke penjualan</button></div>
+    ${nFlag ? '<p class="small muted" style="margin:10px 0 0">Tanda <span class="badge b-gold">cek</span> = angka/nama kurang jelas di foto. Cocokkan dengan potongan foto, lalu betulkan kalau perlu.</p>' : ''}`);
+}
+function scanSave() {
+  const R0 = SCAN; if (!R0) return;
+  const tot = {}, aliasOps = [];
+  $$('#sheetBody .sc-row').forEach(row => {
+    const mid = row.querySelector('[data-sc=m]').value, qv = row.querySelector('[data-sc=q]').value.trim();
+    if (!mid || qv === '') return;
+    tot[mid] = (tot[mid] || 0) + Math.max(0, Math.round(num(qv)));
+    const src = row.dataset.i != null ? R0.rows[+row.dataset.i] : R0.un[+row.dataset.u];
+    if (src.m ? src.m.id !== mid : true) (src.names || [src.name]).forEach(n => { if (n && n.length >= 3) aliasOps.push([`alias:${n}`, mid]); });
+  });
+  const dy = S.days[R0.target];
+  const ops = Object.entries(tot).map(([mid, q]) => [`sale:${R0.target}:${mid}`, R0.mode === 'add' ? (dy ? +dy.sales[mid] || 0 : 0) + q : q]);
+  if (!ops.length) { toast('Belum ada angka untuk disimpan'); return; }
+  setMany([...ops, ...aliasOps]);
+  cur.date = R0.target; SCAN = null; closeSheet(); render();
+  toast(`${ops.length} menu tersimpan untuk ${fshort(cur.date)}`);
 }
 
 /* ================= LAPORAN ================= */
@@ -506,6 +732,7 @@ function describe(o) {
   if (t === 'menu') return o.v ? `Menu <b>${esc(o.v.name)}</b> disimpan` : 'Menu dihapus';
   if (t === 'open') return `Stok awal <b>${iname(p[1])}</b> = ${fmt(o.v)}`;
   if (t === 'cfg') return `Pengaturan ${esc(p[1])} diubah`;
+  if (t === 'alias') return o.v ? `Nama di struk “${esc(p[1])}” = <b>${esc((menuById(o.v) || {}).name || 'menu')}</b>` : 'Nama struk dilupakan';
   return esc(o.k);
 }
 function renderRep(a, b) {
@@ -526,11 +753,11 @@ function renderRep(a, b) {
       rs.forEach(r => { o.adj += r.adj; o.in += r.in; o.use += r.use; o.ev += r.ev; o.sp += r.sp; });
       return o;
     });
-    repCSV = { name: `stok_${a}_${b}`, rows: [['Barang', 'Satuan', 'Awal', 'Masuk', 'Pakai', 'Event', 'Rusak', 'Koreksi fisik', 'Akhir'], ...rows.map(o => [o.it.name, o.it.unit, rnd(o.awal), rnd(o.in), rnd(o.use), rnd(o.ev), rnd(o.sp), rnd(o.adj), rnd(o.akhir)])] };
+    repCSV = { name: `stok_${a}_${b}`, rows: [['Barang', 'Satuan', 'Awal', 'Masuk', 'Keluar', 'Rusak', 'Event', 'Koreksi fisik', 'Akhir'], ...rows.map(o => [o.it.name, o.it.unit, rnd(o.awal), rnd(o.in), rnd(o.use), rnd(o.sp), rnd(o.ev), rnd(o.adj), rnd(o.akhir)])] };
     const c = (n, cls = '') => `<td class="${n ? cls : 'z'}">${n ? fmt(n) : '–'}</td>`;
-    box.innerHTML = `<p class="hint">${fdate(a)} – ${fdate(b)} · ${ds.length} hari</p><div class="tbl-wrap"><table class="t"><thead><tr><th>Barang</th><th>Awal</th><th>Masuk</th><th>Pakai</th><th>Event</th><th>Rusak</th><th>Koreksi</th><th>Akhir</th></tr></thead><tbody>
-      ${rows.map(o => `<tr><td>${esc(o.it.name)}</td><td>${fmt(o.awal)}</td>${c(o.in, 'pos')}${c(o.use)}${c(o.ev)}${c(o.sp, 'neg')}<td class="${o.adj ? (o.adj > 0 ? 'pos' : 'neg') : 'z'}">${o.adj ? fsign(o.adj) : '–'}</td><td><b class="${o.akhir < 0 ? 'neg' : ''}">${fmt(o.akhir)}</b></td></tr>`).join('')}
-      </tbody></table></div><p class="small muted">Akhir = Awal + Masuk − Pakai − Event − Rusak ± Koreksi hitung fisik.</p>`;
+    box.innerHTML = `<p class="hint">${fdate(a)} – ${fdate(b)} · ${ds.length} hari</p><div class="tbl-wrap"><table class="t"><thead><tr><th>Barang</th><th>Awal</th><th>Masuk</th><th>Keluar</th><th>Rusak</th><th>Event</th><th>Koreksi</th><th>Akhir</th></tr></thead><tbody>
+      ${rows.map(o => `<tr><td>${esc(o.it.name)}</td><td>${fmt(o.awal)}</td>${c(o.in, 'pos')}${c(o.use)}${c(o.sp, 'neg')}${c(o.ev)}<td class="${o.adj ? (o.adj > 0 ? 'pos' : 'neg') : 'z'}">${o.adj ? fsign(o.adj) : '–'}</td><td><b class="${o.akhir < 0 ? 'neg' : ''}">${fmt(o.akhir)}</b></td></tr>`).join('')}
+      </tbody></table></div><p class="small muted">Akhir = Awal + Masuk − Keluar − Rusak − Event ± Koreksi hitung fisik.</p>`;
   } else if (sec === 'kontrol') {
     const ids = [...recipeItemIds()];
     const per = {}; ds.forEach(d => { per[d] = need(d); });
@@ -733,6 +960,7 @@ document.addEventListener('click', async e => {
   if (e.target.id === 'scrim') { closeSheet(); return; }
   if (e.target.closest('#netpill')) { if (!navigator.onLine) toast('Tidak ada internet. Catatan aman di HP dan akan terkirim otomatis.'); else { const ok = await sync(); toast(ok ? 'Data sudah terbaru' : 'Gagal sinkron, coba lagi nanti'); } return; }
   const chip = e.target.closest('[data-cat]'); if (chip) { cur.cat = chip.dataset.cat; render(); return; }
+  const scm = e.target.closest('[data-scm]'); if (scm) { SCAN.mode = scm.dataset.scm; $$('#scMode button').forEach(b => b.classList.toggle('on', b === scm)); return; }
   const md = e.target.closest('[data-mode]'); if (md) { cur.mode = md.dataset.mode; cur.filled = false; render(); return; }
   const ck = e.target.closest('[data-cek]'); if (ck) { set(`cek:${cur.date}`, ck.dataset.cek); $$('#cekSeg button').forEach(b => b.classList.toggle('on', b === ck)); return; }
   const pr = e.target.closest('[data-preset]'); if (pr) {
@@ -806,6 +1034,14 @@ document.addEventListener('click', async e => {
       if (!n && !confirm('Keluar dari perangkat ini? Data tim tetap aman di server.')) break;
       localStorage.removeItem(KEY); localStorage.removeItem(META); location.reload(); break;
     }
+    case 'scan': if (!navigator.onLine && !tessWorker) { toast('Scan foto perlu internet. Angka tetap bisa diisi manual.'); break; } $('#fileScan').click(); break;
+    case 'scSave': scanSave(); break;
+    case 'scDate': if (SCAN && SCAN.date) {
+      $$('#sheetBody .sc-row[data-i]').forEach(r => { const o = SCAN.rows[+r.dataset.i], q = r.querySelector('[data-sc=q]').value.trim(), m = menuById(r.querySelector('[data-sc=m]').value);
+        o.qty = q === '' ? null : num(q); if (m && m !== o.m) { o.names = o.names.length ? o.names : []; o.m = m; } if (!r.classList.contains('warn')) o.flag = false; });
+      SCAN.target = SCAN.date; scanReview();
+    } break;
+    case 'scZoom': el.classList.toggle('big'); el.closest('.sc-head').classList.toggle('big'); if (el.classList.contains('big') && SCAN && SCAN.canvas) el.src = SCAN.canvas.toDataURL('image/jpeg', 0.85); break;
     case 'backup': doBackup(); break;
     case 'restore': $('#fileRestore').click(); break;
     case 'install': if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; render(); } break;
@@ -834,6 +1070,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'q') { cur.q = t.value; const pos = t.selectionStart; if (cur.tab === 'input') renderInList(); else { render(); const q = $('#q'); q.focus(); q.setSelectionRange(pos, pos); } return; }
   if (t.dataset.f) { onMvInput(t); return; }
+  if (t.dataset.sc === 'q') { const r = t.closest('.sc-row'); if (r && r.classList.contains('warn')) { r.classList.remove('warn'); const b = r.querySelector('.badge'); if (b) b.remove(); } return; }
   if (t.dataset.s) { setSale(t.closest('.mi').dataset.mid, t.value, null); return; }
   if (t.id === 'dayNote') { clearTimeout(t._t); t._t = setTimeout(() => set(`note:${cur.date}`, t.value), 600); return; }
 });
@@ -841,6 +1078,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'dpick' && t.value) { cur.date = t.value < S.start ? S.start : t.value; invalidate(); render(); return; }
   if (t.id === 'rFrom' || t.id === 'rTo') { cur.rep = { from: $('#rFrom').value || S.start, to: $('#rTo').value || today(), p: '' }; render(); return; }
+  if (t.id === 'fileScan' && t.files[0]) { const f = t.files[0]; t.value = ''; runScan(f); return; }
   if (t.id === 'fileRestore' && t.files[0]) { doRestore(t.files[0]); t.value = ''; }
 });
 document.addEventListener('keydown', e => {

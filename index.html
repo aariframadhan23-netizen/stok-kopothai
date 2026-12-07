@@ -156,7 +156,16 @@ label.fl{display:block;font-size:12px;color:var(--muted);margin:12px 0 5px;font-
 .flow .arr{margin:0 4px;color:#C6C2BA}
 .flow .sisa b{font-size:16px}
 .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:10px}
-.g4 label,.op label{display:block}
+.g5{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:10px}
+.g4 label,.g5 label,.op label{display:block;min-width:0}
+.g5 span{display:block;font-size:10.5px;color:var(--muted);font-weight:600;margin-bottom:3px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g5 input{width:100%;text-align:center;border:1px solid var(--line-2);border-radius:10px;padding:10px 2px;background:#fff;font-weight:700;font-size:16px;outline:none;font-variant-numeric:tabular-nums}
+.g5 input::placeholder{color:#D5D1C9;font-weight:500}
+.g5 input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(184,137,59,.16)}
+.g5 label.aw input{background:#F1EFEB;color:var(--ink-2);font-weight:600}
+.g5 label.aw.fix input{background:var(--gold-soft);border-color:#DCC39A;color:var(--ink);font-weight:700}
+.g5 label.in input{background:#F6F8FC}
+.g5 label.sp input,.g5 label.ev input{background:#FCF8F6}
 .g4 span,.op span.lb{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-bottom:3px;text-align:center}
 .g4 input,.op input,.stepper input{width:100%;text-align:center;border:1px solid var(--line-2);border-radius:10px;padding:10px 4px;background:#fff;font-weight:700;font-size:16px;outline:none;font-variant-numeric:tabular-nums}
 .g4 input::placeholder,.op input::placeholder,.stepper input::placeholder{color:#D5D1C9;font-weight:500}
@@ -232,6 +241,27 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
 .toast.on{opacity:1;transform:translateX(-50%)}
 .rec{display:grid;grid-template-columns:1fr 84px 40px;gap:6px;margin-top:6px}
 .empty{padding:24px;text-align:center;color:var(--muted);font-size:14px}
+/* scan struk */
+.scanbtn{margin:0 0 14px}
+.sc-head{display:flex;gap:12px;align-items:center}
+.sc-head.big{flex-direction:column;align-items:stretch}
+.sc-thumb{width:56px;height:74px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid var(--line);flex:none;cursor:zoom-in;background:var(--soft)}
+.sc-thumb.sk{animation:pulse 1.2s infinite}
+.sc-thumb.big{width:100%;height:auto;cursor:zoom-out}
+.bar.wide{max-width:none;height:6px;margin:8px 0 2px}
+.sc-row{display:flex;gap:10px;align-items:center;padding:10px 12px;border-top:1px solid var(--line)}
+.sc-row:first-child{border-top:0}
+.sc-row.warn{background:#FFFBF2;box-shadow:inset 3px 0 0 var(--amber)}
+.sc-row .meta:empty{display:none}
+.sc-row .badge{margin-right:5px}
+.msel{border:0;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237A7F8A' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 2px center;font-weight:600;font-size:14.5px;padding:2px 16px 2px 0;max-width:100%;width:100%;-webkit-appearance:none;appearance:none;color:var(--ink);text-overflow:ellipsis;outline:none}
+.sc-q{width:62px;flex:none;text-align:center;border:1px solid var(--line-2);border-radius:10px;padding:9px 4px;font-weight:700;font-size:16px;outline:none;background:#fff;font-variant-numeric:tabular-nums}
+.sc-q:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(184,137,59,.16)}
+.sc-row.warn .sc-q{border-color:#E2BE78;background:var(--amber-soft)}
+.crop{display:block;max-width:100%;max-height:44px;margin-top:6px;border-radius:6px;border:1px solid var(--line)}
+.sc-un{margin-top:12px}
+.sc-un summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0;font-weight:600}
+.sheet .banner .btn{flex:none}
 @media (min-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -257,6 +287,7 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
 <div id="login"></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="fileRestore" accept="application/json,.json" class="hidden">
+<input type="file" id="fileScan" accept="image/*" class="hidden">
 
 <script>window.KPT_API = 'https://script.google.com/macros/s/AKfycbyDJhOWYUCgnMn4fnFgjnPYwkuNsctPaA1xF758X1IyIOGKZ-PGd74o0HuIUMA0TpE4Eg/exec';</script>
 <script src="app.js"></script>

@@ -23,8 +23,18 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 - Data dari HP lain ikut masuk setiap 30 detik saat aplikasi terbuka.
 
 ## Alur kerja harian
-1. **Catat → Masuk & Keluar.** Salin dari buku dapur: *Masuk*, *Pakai*, *Event*, *Rusak*. Sisa langsung terhitung, tanpa tombol simpan.
-2. **Penjualan.** Isi porsi per menu dari bon kasir. Aplikasi menghitung pemakaian bahan *seharusnya* lalu membandingkannya dengan *Pakai*. Hasilnya: Pas, Boros, atau Kurang.
+1. **Catat → Masuk & Keluar.** Kolomnya: *Stok awal · Masuk · Keluar · Rusak · Event*.
+   - *Stok awal* otomatis diambil dari sisa kemarin. Kalau ternyata beda, ubah saja. Kotaknya jadi kuning emas, dan angka itu dicatat sebagai hitung fisik akhir kemarin. Kosongkan untuk kembali ke angka otomatis.
+   - Sisa langsung terhitung, tanpa tombol simpan.
+2. **Penjualan.** Isi porsi per menu dari bon kasir. Aplikasi menghitung pemakaian bahan *seharusnya* lalu membandingkannya dengan *Keluar*. Hasilnya: Pas, Boros, atau Kurang.
+   - **Isi dari foto struk:** ketuk tombol emas, lalu pilih atau ambil foto laporan penjualan.
+   - Aplikasi membaca nama menu dan jumlahnya. Kamu cek dulu, baru simpan.
+   - Tanda kuning **cek** berarti angka atau nama kurang jelas. Di bawahnya ada potongan foto baris itu untuk dicocokkan. Begitu angkanya kamu isi atau betulkan, tandanya hilang.
+   - *Ganti angka* menimpa angka penjualan tanggal itu. *Tambahkan ke yang ada* dipakai kalau struknya lebih dari satu.
+   - Kalau ada menu yang salah dikenali, pilih menu yang benar. Aplikasi akan mengingatnya untuk scan berikutnya, di semua HP.
+   - Kalau tanggal di struk beda dengan tanggal yang dipilih, aplikasi menawarkan untuk memakai tanggal struk.
+   - Scan butuh internet. Pertama kali ±10–20 detik untuk mengunduh pemindai.
+   - Tips foto: struk lurus, terang, tidak terpotong, dan tidak kena bayangan.
 3. **Catat → Hitung Fisik** (kalau sempat). Isi sisa nyata di akhir hari. Stok besok mulai dari angka ini.
 4. **Status cek & catatan.** Pilih Sesuai atau Janggal, lalu tulis catatan.
 
