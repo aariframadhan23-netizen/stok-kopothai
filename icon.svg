@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#2F4A3A"/>
+  <g fill="none" stroke="#F5F3E7" stroke-width="22" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M136 196 L256 142 L376 196 L256 250 Z"/>
+    <path d="M136 256 L256 310 L376 256"/>
+    <path d="M136 316 L256 370 L376 316"/>
+  </g>
+  <text x="256" y="440" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="54" letter-spacing="4" fill="#E9C55A">KO PO THAI</text>
+</svg>
