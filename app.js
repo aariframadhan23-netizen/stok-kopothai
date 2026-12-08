@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.3.2';
+const APP_VERSION = '2.4.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -65,7 +65,7 @@ function save(now) {
 }
 function dayRec(d, create) {
   let dy = S.days[d];
-  if (!dy && create) dy = S.days[d] = { mv: {}, op: {}, sales: {}, cek: '', note: '' };
+  if (!dy && create) dy = S.days[d] = { mv: {}, op: {}, sales: {}, cek: '', note: '', snote: '' };
   return dy;
 }
 function fixStart() {
@@ -75,7 +75,7 @@ function fixStart() {
 
 /* ---------- operasi data (setiap perubahan = 1 kunci) ----------
    item:ID  menu:ID  open:ID  mv:TGL:ID:in|use|ev|sp  op:TGL:ID
-   sale:TGL:MENU  cek:TGL  note:TGL  cfg:name|start                 */
+   sale:TGL:MENU  cek:TGL  note:TGL  snote:TGL  cfg:name|start      */
 function applyOp(k, v) {
   const p = String(k).split(':'), t = p[0];
   if (t === 'item' || t === 'menu') {
@@ -93,6 +93,7 @@ function applyOp(k, v) {
   else if (t === 'sale') { const dy = dayRec(p[1], true); if (+v) dy.sales[p[2]] = +v; else delete dy.sales[p[2]]; }
   else if (t === 'cek') dayRec(p[1], true).cek = v || '';
   else if (t === 'note') dayRec(p[1], true).note = v || '';
+  else if (t === 'snote') dayRec(p[1], true).snote = v || '';
   else if (t === 'alias') { const k = p.slice(1).join(':'); if (v) S.alias[k] = v; else delete S.alias[k]; }
   else if (t === 'cfg') { if (p[1] === 'name') S.name = v || 'KO PO THAI'; if (p[1] === 'start') S.cfgStart = v || null; }
 }
@@ -107,7 +108,7 @@ function setMany(list) {
 }
 const set = (k, v) => setMany([[k, v]]);
 const itemVal = it => ({ name: it.name, unit: it.unit, cat: +it.cat || 0, min: +it.min || 0, active: it.active !== false });
-const menuVal = m => ({ name: m.name, active: m.active !== false, check: !!m.check, recipe: m.recipe });
+const menuVal = m => Object.assign({ name: m.name, active: m.active !== false, check: !!m.check, recipe: m.recipe }, m.add ? { add: true } : {});
 
 /* ---------- sinkronisasi ---------- */
 let syncing = false, syncTimer = null;
@@ -232,7 +233,10 @@ function need(d) {
   }
   return o;
 }
-const salesTotal = d => { const dy = S.days[d]; return dy ? Object.values(dy.sales).reduce((a, b) => a + (+b || 0), 0) : 0; };
+// Porsi utama (sama seperti total BON KASIR). Menu additional dihitung terpisah.
+const isAdd = id => { const m = menuById(id); return !!(m && m.add); };
+const salesTotal = d => { const dy = S.days[d]; return dy ? Object.entries(dy.sales).reduce((a, [k, q]) => a + (isAdd(k) ? 0 : +q || 0), 0) : 0; };
+const addTotal = d => { const dy = S.days[d]; return dy ? Object.entries(dy.sales).reduce((a, [k, q]) => a + (isAdd(k) ? +q || 0 : 0), 0) : 0; };
 function recipeItemIds() { const s = new Set(); S.menus.forEach(m => m.active !== false && m.recipe.forEach(r => s.add(r.item))); return s; }
 const itemById = id => S.items.find(i => i.id === id);
 const menuById = id => S.menus.find(m => m.id === id);
@@ -456,13 +460,19 @@ function onMvInput(inp) {
 /* ================= PENJUALAN ================= */
 function vJual(v) {
   const dy = dayRec(cur.date);
-  const menus = S.menus.filter(m => m.active !== false);
+  const menus = S.menus.filter(m => m.active !== false), mains = menus.filter(m => !m.add), adds = menus.filter(m => m.add);
+  const saleRow = m => { const q = dy ? +dy.sales[m.id] || 0 : 0; return `<div class="mi" data-mid="${m.id}"><div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">${m.recipe.length ? m.recipe.map(r => `${fmt(r.qty)} ${esc((itemById(r.item) || {}).name || '?')}`).join(' · ') : 'tanpa resep bahan'}</div></div>
+    <div class="stepper"><button data-act="sdec">−</button><input data-s="1" inputmode="numeric" value="${q || ''}" placeholder="0"><button data-act="sinc">+</button></div></div>`; };
   v.innerHTML = `
   ${dateBar()}
   <div class="bigtotal"><b id="stotal">${fmt(salesTotal(cur.date))}</b><span>porsi terjual (bon kasir)</span></div>
   <button class="btn gold block scanbtn" data-act="scan"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Isi dari foto struk</button>
-  <div class="list">${menus.length ? menus.map(m => { const q = dy ? +dy.sales[m.id] || 0 : 0; return `<div class="mi" data-mid="${m.id}"><div class="grow"><div class="nm">${esc(m.name)}</div><div class="meta">${m.recipe.length ? m.recipe.map(r => `${fmt(r.qty)} ${esc((itemById(r.item) || {}).name || '?')}`).join(' · ') : 'tanpa resep bahan'}</div></div>
-    <div class="stepper"><button data-act="sdec">−</button><input data-s="1" inputmode="numeric" value="${q || ''}" placeholder="0"><button data-act="sinc">+</button></div></div>`; }).join('') : '<div class="empty">Belum ada menu.</div>'}</div>
+  <div class="list">${mains.length ? mains.map(saleRow).join('') : '<div class="empty">Belum ada menu.</div>'}</div>
+  <h3>Additional <span class="h3n" id="atotal">${addTotal(cur.date) ? fmt(addTotal(cur.date)) + ' pesanan' : ''}</span></h3>
+  <p class="hint">Telur, bakso ikan, udang, nasi, ice cube, dll. Tetap dihitung walau di struk tidak masuk kategori additional.</p>
+  <div class="list">${adds.length ? adds.map(saleRow).join('') : '<div class="empty">Belum ada menu additional. Tandai di Lainnya → Menu & resep.</div>'}</div>
+  <h3>Catatan penjualan</h3>
+  <textarea class="f" id="saleNote" rows="3" placeholder="Tidak dihitung sebagai porsi, mis. Black Tea Review 5 pcs (gratis), Affogato 1 pcs">${esc((dy && dy.snote) || '')}</textarea>
   <h3>Pemakaian bahan: seharusnya vs dicatat</h3>
   <p class="hint">Seharusnya = penjualan × resep. Dicatat = kolom <b>Keluar</b> di menu Catat.</p>
   <div id="cmp"></div>
@@ -485,6 +495,7 @@ function setSale(mid, q, row) {
   set(`sale:${cur.date}:${mid}`, q);
   if (row) { const inp = row.querySelector('input'); if (document.activeElement !== inp) inp.value = q || ''; }
   $('#stotal').textContent = fmt(salesTotal(cur.date));
+  const at = $('#atotal'); if (at) at.textContent = addTotal(cur.date) ? fmt(addTotal(cur.date)) + ' pesanan' : '';
   renderCmp();
 }
 
@@ -593,7 +604,7 @@ function prepLine(ln) {
   const nameRaw = nameToks.map(o => o.t).join(' ');
   const nm = letters(fixLetters(nameRaw)), cands = toks.filter(o => o.q);
   const text = (ln.text || '').trim().replace(/\s+/g, ' ');
-  return { ln, toks, nm, name: nm.slice(0, 60), cands, pick: qPick || cands.find(o => o.q.x) || cands[0] || null, qRow: !!qPick, text, all: letters(fixLetters(text)), bbox: ln.bbox };
+  return { ln, toks, nm, nameRaw, name: nm.slice(0, 60), cands, pick: qPick || cands.find(o => o.q.x) || cands[0] || null, qRow: !!qPick, text, all: letters(fixLetters(text)), bbox: ln.bbox };
 }
 function bestTarget(L, targets) {
   const al = S.alias && S.alias[L.name] && menuById(S.alias[L.name]);
@@ -629,9 +640,23 @@ async function verifyNumbers(lines, worker) {
   finally { await worker.setParameters({ tessedit_pageseg_mode: '6', tessedit_char_whitelist: '' }); }
 }
 let SCAN_CANVAS = null;
+/* Menu additional dikenali dari kata kunci di bagian mana pun struk (juga kalau tercatat
+   sebagai pilihan/option menu lain). Black Tea Review & Affogato hanya masuk catatan. */
+const ADD_KW = [/TELUR|(EXTRA|ADD|TAMBAH\w*)EGG|EGG(EXTRA|ADD|TAMBAH\w*)/, /BAKSO|FISHBALL/, /UDANG|SHRIMP|PRAWN/, /NASI|RICE/, /ICECUBE|ESBATU/];
+const NOTE_KW = /REVIEW|AFFOGATO/, OPT_NOISE = /HALFCOOKED|FULLYCOOKED|COOKED|MATANG|LEVEL|SPICY|PEDAS|SUGAR|GULA|TEMPERATURE|NOODLETYPE/;
+function addTargets() {
+  return ADD_KW.map(rx => ({ rx, m: S.menus.find(m => m.add && m.active !== false && rx.test(letters(m.name))) })).filter(x => x.m);
+}
+function addHit(L, ats, itemRow) {
+  const n = L.nm; if (!n) return null;
+  const a = ats.find(x => x.rx.test(n)); if (a) return a;
+  if (itemRow && /^EGGS?$/.test(n)) return ats.find(x => x.rx.test('TELUR')) || null;
+  return null;
+}
+const noteText = (L, q) => `${L.nameRaw.replace(/\s+/g, ' ').trim()} ${q} pcs`;
 async function parseOCR(data, canvas, worker) {
-  const targets = matchTargets();
-  const rows = new Map(), un = [];
+  const targets = matchTargets(), ats = addTargets();
+  const rows = new Map(), un = [], notes = [];
   const union = (a, b) => (!a ? b : !b ? a : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
   const add = (m, qty, flag, bbox, text, name) => {
     let r = rows.get(m.id);
@@ -661,11 +686,18 @@ async function parseOCR(data, canvas, worker) {
       if (L.all.startsWith('ALLITEMOPTION')) break;
       if (L.qRow) {
         closeParent();
+        if (NOTE_KW.test(L.nm)) { notes.push(noteText(L, L.pick.q.n)); continue; }
+        const a = addHit(L, ats, true);
+        if (a) { add(a.m, L.pick.q.n, numUnsure(L, L.pick), L.bbox, L.text, L.name); continue; }
         const b = bestTarget(L, targets);
         if (!b || b.s < 0.6) { if (L.nm.length >= 3 && un.length < 10) un.push({ qty: L.pick.q.n, text: L.text, name: L.name, bbox: L.bbox }); continue; }
         const fl = numUnsure(L, L.pick) || nameUnsure(b);
         if (b.t.fam) parent = { fam: b.t.fam, total: L.pick.q.n, flag: fl, bbox: L.bbox, text: L.text, got: new Map() };
         else add(b.t.m, L.pick.q.n, fl, L.bbox, L.text, L.name);
+      } else if (L.pick && !OPT_NOISE.test(L.nm) && (NOTE_KW.test(L.nm) || addHit(L, ats, false))) {
+        // additional / catatan yang tercatat sebagai pilihan menu lain → selalu ditandai cek
+        if (NOTE_KW.test(L.nm)) notes.push(noteText(L, L.pick.q.n));
+        else add(addHit(L, ats, false).m, L.pick.q.n, true, L.bbox, L.text, null);
       } else if (parent && L.pick) {
         const v = pickVariant(parent.fam, L.all); if (!v) continue;
         const g = parent.got.get(v.m.id) || { q: 0, flag: false, bbox: null, text: L.text };
@@ -678,6 +710,9 @@ async function parseOCR(data, canvas, worker) {
     let pending = null;
     const flushPending = () => { if (pending) { add(pending.m, null, true, pending.bbox, pending.text, pending.name); pending = null; } };
     for (const L of lines) {
+      if (NOTE_KW.test(L.nm)) { flushPending(); notes.push(noteText(L, L.pick ? L.pick.q.n : 1)); continue; }
+      const a = !OPT_NOISE.test(L.nm) && addHit(L, ats, L.nm.length <= 5);
+      if (a && L.pick) { flushPending(); add(a.m, L.pick.q.n, numUnsure(L, L.pick), L.bbox, L.text, L.name); continue; }
       const b = bestTarget(L, targets), skip = isSkip(L);
       const strong = b && b.s >= 0.6 && !(skip && b.s < 0.85);
       let m = null, viaFam = false;
@@ -699,7 +734,7 @@ async function parseOCR(data, canvas, worker) {
   const list = [...rows.values()].sort((a, b) => a.ord - b.ord);
   list.forEach(r => { if (r.flag && r.bbox) r.crop = cropLine(canvas, r.bbox); });
   un.forEach(u => { u.crop = cropLine(canvas, u.bbox); });
-  return { rows: list, un, date: findDate(data.text || '') };
+  return { rows: list, un, notes, date: findDate(data.text || '') };
 }
 async function runScan(file) {
   const date = cur.date;
@@ -751,6 +786,7 @@ function scanReview() {
     ${R0.date && R0.date !== R0.target ? `<div class="banner"><div class="grow">Tanggal di struk: <b>${fdate(R0.date)}</b></div><button class="btn sm" data-act="scDate">Pakai tanggal ini</button></div>` : ''}
     ${R0.rows.length ? `<div class="seg" id="scMode"><button class="${R0.mode === 'set' ? 'on' : ''}" data-scm="set">Ganti angka</button><button class="${R0.mode === 'add' ? 'on' : ''}" data-scm="add">Tambahkan ke yang ada</button></div>
     <div class="list" id="scRows">${R0.rows.map(row).join('')}</div>` : '<div class="card empty" style="margin-top:12px">Coba foto ulang: struk lurus, terang, dan tidak terpotong. Atau isi angka manual.</div>'}
+    ${R0.notes.length ? `<h3>Masuk catatan penjualan</h3><p class="small muted" style="margin:0 0 6px">Tidak dihitung sebagai porsi. Boleh diubah.</p><textarea class="f" id="scNote" rows="${Math.min(5, R0.notes.length + 1)}">${esc(R0.notes.map(n => '- ' + n).join('\n'))}</textarea>` : ''}
     ${R0.un.length ? `<details class="sc-un" ${R0.rows.length ? '' : 'open'}><summary>${R0.un.length} baris tidak dikenali</summary><div class="list">${R0.un.map(unRow).join('')}</div></details>` : ''}
     <div class="btns"><button class="btn gold block" data-act="scSave">Simpan ke penjualan</button></div>
     ${nFlag ? '<p class="small muted" style="margin:10px 0 0">Tanda <span class="badge b-gold">cek</span> = angka/nama kurang jelas di foto. Cocokkan dengan potongan foto, lalu betulkan kalau perlu.</p>' : ''}`);
@@ -767,10 +803,12 @@ function scanSave() {
   });
   const dy = S.days[R0.target];
   const ops = Object.entries(tot).map(([mid, q]) => [`sale:${R0.target}:${mid}`, R0.mode === 'add' ? (dy ? +dy.sales[mid] || 0 : 0) + q : q]);
+  const nt = $('#scNote') ? $('#scNote').value.trim() : '';
+  if (nt) { const old = ((dy && dy.snote) || '').trim(); if (!old.includes(nt)) ops.push([`snote:${R0.target}`, old ? old + '\n' + nt : nt]); }
   if (!ops.length) { toast('Belum ada angka untuk disimpan'); return; }
   setMany([...ops, ...aliasOps]);
   cur.date = R0.target; SCAN = null; closeSheet(); render();
-  toast(`${ops.length} menu tersimpan untuk ${fshort(cur.date)}`);
+  toast(`${Object.keys(tot).length} menu tersimpan untuk ${fshort(cur.date)}${nt ? ' + catatan' : ''}`);
 }
 
 /* ================= LAPORAN ================= */
@@ -807,6 +845,7 @@ function describe(o) {
   if (t === 'sale') return `<b>${esc((menuById(p[2]) || {}).name || 'menu')}</b> · terjual ${fmt(o.v)} <span class="muted">(${fshort(p[1])})</span>`;
   if (t === 'cek') return `Status cek ${fshort(p[1])}: <b>${CEK[o.v || ''] || esc(o.v)}</b>`;
   if (t === 'note') return `Catatan ${fshort(p[1])} diubah`;
+  if (t === 'snote') return `Catatan penjualan ${fshort(p[1])} diubah`;
   if (t === 'item') return o.v ? `Barang <b>${esc(o.v.name)}</b> disimpan` : 'Barang dihapus';
   if (t === 'menu') return o.v ? `Menu <b>${esc(o.v.name)}</b> disimpan` : 'Menu dihapus';
   if (t === 'open') return `Stok awal <b>${iname(p[1])}</b> = ${fmt(o.v)}`;
@@ -854,12 +893,12 @@ function renderRep(a, b) {
   } else {
     const menus = S.menus; const tot = {}; menus.forEach(m => tot[m.id] = 0);
     ds.forEach(d => { const dy = S.days[d]; if (dy) for (const [k, q] of Object.entries(dy.sales)) tot[k] = (tot[k] || 0) + (+q || 0); });
-    const all = Object.values(tot).reduce((x, y) => x + y, 0);
-    const rows = menus.filter(m => tot[m.id] || m.active !== false).sort((x, y) => tot[y.id] - tot[x.id]);
+    const all = menus.reduce((x, m) => x + (m.add ? 0 : tot[m.id] || 0), 0), allAdd = menus.reduce((x, m) => x + (m.add ? tot[m.id] || 0 : 0), 0);
+    const rows = menus.filter(m => tot[m.id] || m.active !== false).sort((x, y) => (!!x.add - !!y.add) || tot[y.id] - tot[x.id]);
     const max = Math.max(1, ...rows.map(m => tot[m.id]));
-    repCSV = { name: `penjualan_${a}_${b}`, rows: [['Tanggal', ...menus.map(m => m.name), 'Total'], ...ds.map(d => { const dy = S.days[d] || { sales: {} }; return [d, ...menus.map(m => +dy.sales[m.id] || 0), salesTotal(d)]; })] };
-    box.innerHTML = `<div class="bigtotal"><b>${fmt(all)}</b><span>porsi · ${fdate(a)} – ${fdate(b)}</span></div>
-      <div class="list">${rows.map(m => `<div class="mi"><div class="grow"><div class="nm">${esc(m.name)}</div><div class="bar"><i class="aman" style="width:${tot[m.id] / max * 100}%"></i></div></div><div class="qty"><b>${fmt(tot[m.id])}</b><small>${all ? Math.round(tot[m.id] / all * 100) + '%' : ''}</small></div></div>`).join('')}</div>`;
+    repCSV = { name: `penjualan_${a}_${b}`, rows: [['Tanggal', ...menus.map(m => m.name + (m.add ? ' (additional)' : '')), 'Total porsi', 'Total additional', 'Catatan penjualan'], ...ds.map(d => { const dy = S.days[d] || { sales: {} }; return [d, ...menus.map(m => +dy.sales[m.id] || 0), salesTotal(d), addTotal(d), dy.snote || '']; })] };
+    box.innerHTML = `<div class="bigtotal"><b>${fmt(all)}</b><span>porsi${allAdd ? ` + ${fmt(allAdd)} additional` : ''} · ${fdate(a)} – ${fdate(b)}</span></div>
+      <div class="list">${rows.map(m => `<div class="mi"><div class="grow"><div class="nm">${esc(m.name)}${m.add ? ' <span class="badge b-grey">additional</span>' : ''}</div><div class="bar"><i class="aman" style="width:${tot[m.id] / max * 100}%"></i></div></div><div class="qty"><b>${fmt(tot[m.id])}</b><small>${all && !m.add ? Math.round(tot[m.id] / all * 100) + '%' : ''}</small></div></div>`).join('')}</div>`;
   }
 }
 const csvText = rows => rows.map(r => r.map(v => { v = v == null ? '' : String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\r\n');
@@ -884,7 +923,8 @@ function summaryText(d) {
   if (sp.length) { lines.push('', '*Event / rusak:*'); sp.forEach(([it, r]) => lines.push(`- ${it.name}: ${[r.ev ? 'event ' + fmt(r.ev) : '', r.sp ? 'rusak ' + fmt(r.sp) : ''].filter(Boolean).join(', ')} ${it.unit}`)); }
   const iss = dayIssues(d).filter(x => x.t !== 'blue');
   if (iss.length) { lines.push('', '*Perlu dicek:*'); iss.forEach(x => lines.push(`- ${x.it.name}: ${x.msg}`)); }
-  lines.push('', `Penjualan: ${fmt(salesTotal(d))} porsi · Status cek: ${CEK[(S.days[d] || {}).cek || '']}`);
+  lines.push('', `Penjualan: ${fmt(salesTotal(d))} porsi${addTotal(d) ? ` + ${fmt(addTotal(d))} additional` : ''} · Status cek: ${CEK[(S.days[d] || {}).cek || '']}`);
+  const sn = ((S.days[d] || {}).snote || '').trim(); if (sn) lines.push(`Catatan penjualan: ${sn}`);
   return lines.join('\n');
 }
 
@@ -931,7 +971,7 @@ function vBarang(v) {
 function vResep(v) {
   v.innerHTML = `${backBtn()}<div class="pagehead"><h2>Menu & resep</h2></div><p class="hint">Isi bahan yang terpakai untuk <b>1 porsi</b>. Dipakai untuk mencocokkan penjualan dengan pemakaian dapur.</p>
   <button class="btn pri block" data-act="newMenu">+ Tambah menu</button>
-  <div class="list" style="margin-top:12px">${S.menus.map(m => `<div class="li" data-act="editMenu" data-id="${m.id}"><div class="grow"><div class="nm" style="${m.active !== false ? '' : 'opacity:.45'}">${esc(m.name)} ${m.check ? '<span class="badge b-gold">perlu dicek</span>' : ''}</div><div class="meta">${m.recipe.length ? m.recipe.map(r => `${fmt(r.qty)} ${esc((itemById(r.item) || {}).name || '?')}`).join(' · ') : 'Belum ada bahan'}${m.active !== false ? '' : ' · disembunyikan'}</div></div><span class="chev">›</span></div>`).join('')}</div><div style="height:16px"></div>`;
+  <div class="list" style="margin-top:12px">${S.menus.map(m => `<div class="li" data-act="editMenu" data-id="${m.id}"><div class="grow"><div class="nm" style="${m.active !== false ? '' : 'opacity:.45'}">${esc(m.name)} ${m.add ? '<span class="badge b-grey">additional</span>' : ''}${m.check ? '<span class="badge b-gold">perlu dicek</span>' : ''}</div><div class="meta">${m.recipe.length ? m.recipe.map(r => `${fmt(r.qty)} ${esc((itemById(r.item) || {}).name || '?')}`).join(' · ') : 'Belum ada bahan'}${m.active !== false ? '' : ' · disembunyikan'}</div></div><span class="chev">›</span></div>`).join('')}</div><div style="height:16px"></div>`;
 }
 function menuSheet(m) {
   const isNew = !m; m = m || { id: '', name: '', active: true, recipe: [] };
@@ -942,7 +982,8 @@ function menuSheet(m) {
     <label class="fl">Bahan per 1 porsi</label><div id="recs">${m.recipe.map(recRow).join('')}</div>
     <template id="recTpl">${recRow({ item: '', qty: '' })}</template>
     <button class="btn sm" style="margin-top:8px" data-act="addRec">+ Tambah bahan</button>
-    ${isNew ? '' : `<label class="row" style="margin-top:14px;gap:8px"><input type="checkbox" name="active" ${m.active !== false ? 'checked' : ''}> Tampilkan di daftar penjualan</label>`}
+    <label class="row" style="margin-top:14px;gap:8px"><input type="checkbox" name="add" ${m.add ? 'checked' : ''}> Menu additional (tambahan, tidak masuk total porsi)</label>
+    ${isNew ? '' : `<label class="row" style="margin-top:8px;gap:8px"><input type="checkbox" name="active" ${m.active !== false ? 'checked' : ''}> Tampilkan di daftar penjualan</label>`}
     <div class="btns"><button class="btn pri block" data-act="saveMenu">Simpan</button>
     ${isNew ? '' : `<button class="btn danger block" data-act="delMenu" data-id="${m.id}">Hapus menu</button>`}</div></div>`);
 }
@@ -1013,6 +1054,7 @@ function stateToOps(d) {
     for (const [mid, q] of Object.entries(dy.sales || {})) if (+q) ops.push([`sale:${dt}:${mid}`, +q]);
     if (dy.cek) ops.push([`cek:${dt}`, dy.cek]);
     if (dy.note) ops.push([`note:${dt}`, dy.note]);
+    if (dy.snote) ops.push([`snote:${dt}`, dy.snote]);
   }
   if (d.name) ops.push(['cfg:name', d.name]);
   if (d.start) ops.push(['cfg:start', d.start]);
@@ -1094,8 +1136,8 @@ document.addEventListener('click', async e => {
     case 'saveMenu': {
       const f = $('#menuForm'); const name = f.querySelector('[name=name]').value.trim(); if (!name) { toast('Nama menu wajib diisi'); return; }
       const recipe = $$('#recs .rec').map(r => ({ item: r.querySelector('[data-r=item]').value, qty: num(r.querySelector('[data-r=qty]').value) })).filter(r => r.item && r.qty > 0);
-      const mid = f.dataset.id || uid('m'); const a2 = f.querySelector('[name=active]');
-      set(`menu:${mid}`, { name, recipe, active: a2 ? a2.checked : true, check: false });
+      const mid = f.dataset.id || uid('m'); const a2 = f.querySelector('[name=active]'), ad = f.querySelector('[name=add]').checked;
+      set(`menu:${mid}`, Object.assign({ name, recipe, active: a2 ? a2.checked : true, check: false }, ad ? { add: true } : {}));
       closeSheet(); toast('Menu disimpan'); render(); break;
     }
     case 'delMenu': {
@@ -1154,6 +1196,7 @@ document.addEventListener('input', e => {
   if (t.dataset.sc === 'q') { const r = t.closest('.sc-row'); if (r && r.classList.contains('warn')) { r.classList.remove('warn'); const b = r.querySelector('.badge'); if (b) b.remove(); } return; }
   if (t.dataset.s) { setSale(t.closest('.mi').dataset.mid, t.value, null); return; }
   if (t.id === 'dayNote') { clearTimeout(t._t); t._t = setTimeout(() => set(`note:${cur.date}`, t.value), 600); return; }
+  if (t.id === 'saleNote') { clearTimeout(t._t); t._t = setTimeout(() => set(`snote:${cur.date}`, t.value), 600); return; }
 });
 document.addEventListener('change', e => {
   const t = e.target;
