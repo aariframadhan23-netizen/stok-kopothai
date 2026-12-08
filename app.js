@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -974,8 +974,8 @@ function vPasang(v) {
 function showLogin(msg) {
   const el = $('#login');
   el.innerHTML = `<div class="login-card">
-    <div class="mark lg"><svg viewBox="0 0 24 24"><path d="M4 8.5L12 5l8 3.5-8 3.5z"/><path d="M4 12.5l8 3.5 8-3.5"/><path d="M4 16.5l8 3.5 8-3.5"/></svg></div>
-    <p class="eyebrow gold">KO PO THAI</p><h1>Stok Dapur</h1>
+    <svg class="logo lg" viewBox="0 0 966 547" role="img" aria-label="KO PO THAI"><use href="#kpt-logo"/></svg>
+    <h1>Stok Dapur</h1>
     <p class="muted">Masuk untuk melihat & mencatat stok bersama tim.</p>
     ${msg ? `<div class="banner red">${esc(msg)}</div>` : ''}
     <label class="fl">Nama kamu</label><input class="f" id="lgName" value="${esc(M.user)}" placeholder="mis. Rommy" autocomplete="name">

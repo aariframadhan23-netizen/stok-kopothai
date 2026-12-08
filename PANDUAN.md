@@ -24,7 +24,7 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 
 ## Alur kerja harian
 1. **Catat → Masuk & Keluar.** Kolomnya: *Stok awal · Masuk · Keluar · Rusak · Event*.
-   - *Stok awal* otomatis diambil dari sisa kemarin. Kalau ternyata beda, ubah saja. Kotaknya jadi kuning emas, dan angka itu dicatat sebagai hitung fisik akhir kemarin. Kosongkan untuk kembali ke angka otomatis.
+   - *Stok awal* otomatis diambil dari sisa kemarin. Kalau ternyata beda, ubah saja. Kotaknya jadi kuning, dan angka itu dicatat sebagai hitung fisik akhir kemarin. Kosongkan untuk kembali ke angka otomatis.
    - Sisa langsung terhitung, tanpa tombol simpan.
 2. **Penjualan.** Isi porsi per menu dari bon kasir. Aplikasi menghitung pemakaian bahan *seharusnya* lalu membandingkannya dengan *Keluar*. Hasilnya: Pas, Boros, atau Kurang.
    - **Isi dari foto struk:** ketuk tombol emas, lalu pilih atau ambil foto laporan penjualan.
