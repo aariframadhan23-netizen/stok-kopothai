@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -391,6 +391,7 @@ function vInput(v) {
   v.innerHTML = `
   ${dateBar()}
   <div class="seg"><button data-mode="mv" class="${cur.mode === 'mv' ? 'on' : ''}">Masuk & Keluar</button><button data-mode="op" class="${cur.mode === 'op' ? 'on' : ''}">Hitung Fisik</button></div>
+  ${cur.mode === 'mv' ? `<button class="btn gold block scanbtn" data-act="buku"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Isi dari foto buku stok</button>` : ''}
   <p class="hint">${cur.mode === 'mv' ? 'Isi angka dari buku dapur. <b>Stok awal</b> otomatis dari sisa kemarin (boleh diubah kalau beda). <b>Sisa</b> langsung terhitung & terkirim ke tim.' : 'Isi hasil hitung barang di akhir hari (sisa nyata). Kosongkan kalau tidak dihitung.'}</p>
   ${searchBox('Cari barang…')}
   ${catChips(`<button class="chip ${cur.filled ? 'on' : ''}" data-act="filled">Yang terisi</button>`)}
@@ -811,6 +812,139 @@ function scanSave() {
   toast(`${Object.keys(tot).length} menu tersimpan untuk ${fshort(cur.date)}${nt ? ' + catatan' : ''}`);
 }
 
+/* ================= SCAN FOTO BUKU STOK (Catat) =================
+   Tulisan tangan dibaca AI (Claude) lewat server tim; kunci API hanya ada di server.
+   Biasanya 2 foto (2 lembar). Angka/nama yang kurang jelas ditandai "cek" + catatannya. */
+let BUKU = null;
+async function bukuImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+    const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const full = c.toDataURL('image/jpeg', 0.85);
+    return { b64: full.split(',')[1], full, thumb: canvasThumb(c, 160) };
+  } finally { URL.revokeObjectURL(url); }
+}
+function bukuStart() {
+  if (!API || !M.pin) { toast('Scan buku hanya bisa di mode tim (perlu server).'); return; }
+  BUKU = { date: cur.date, photos: [] }; bukuPick();
+}
+function bukuPick() {
+  const B0 = BUKU;
+  openSheet('Foto buku stok', `<p class="hint" style="margin-top:0">Foto tiap lembar buku untuk <b>${fdate(B0.date, 1)}</b>. Biasanya 2 foto. Pastikan tabel lurus, terang, dan tidak terpotong.</p>
+    <div class="bk-photos">${B0.photos.map((p, i) => `<div class="bk-ph"><img src="${p.thumb}" alt="Foto ${i + 1}"><button class="ib" data-act="bkDel" data-i="${i}" aria-label="Hapus foto">×</button></div>`).join('')}
+    ${B0.photos.length < 4 ? `<button class="bk-add" data-act="bkAdd"><b>+</b><span>${B0.photos.length ? 'Tambah lembar' : 'Ambil / pilih foto'}</span></button>` : ''}</div>
+    <div class="btns"><button class="btn gold block" data-act="bkRun" ${B0.photos.length ? '' : 'disabled'}>Baca ${B0.photos.length || ''} foto</button></div>
+    <p class="small muted" style="margin:10px 0 0">Foto dikirim ke server tim lalu dibaca AI (±30–90 detik). Hasilnya dicek dulu sebelum disimpan.</p>`);
+}
+async function bukuAdd(files) {
+  for (const f of [...files].slice(0, 4 - BUKU.photos.length)) { try { BUKU.photos.push(await bukuImage(f)); } catch (e) { toast('Foto tidak bisa dibuka'); } }
+  bukuPick();
+}
+async function bukuRun() {
+  const B0 = BUKU; if (!B0 || !B0.photos.length) return;
+  if (!navigator.onLine) { toast('Scan buku perlu internet.'); return; }
+  openSheet('Membaca buku stok', `<div class="sc-head"><img class="sc-thumb" src="${B0.photos[0].thumb}" alt=""><div class="grow"><b id="bkStat">Mengirim ${B0.photos.length} foto…</b>
+    <div class="bar wide"><i id="bkBar" style="width:6%"></i></div><p class="small muted" id="bkSub">Biasanya 30–90 detik. Jangan tutup aplikasi.</p></div></div>`);
+  const t0 = Date.now(), tick = setInterval(() => { const e = $('#bkBar'); if (!e) return; const s = (Date.now() - t0) / 1000; e.style.width = Math.min(94, 6 + s * 1.2) + '%'; const st = $('#bkStat'); if (st && s > 4) st.textContent = 'AI sedang membaca tulisan…'; }, 500);
+  try {
+    const items = S.items.filter(i => i.active !== false).map(i => ({ id: i.id, name: i.name, unit: i.unit }));
+    const res = await api({ action: 'scanbuku', pin: M.pin, date: B0.date, images: B0.photos.map(p => p.b64), items });
+    clearInterval(tick);
+    if (!$('#sheet').classList.contains('on')) return;
+    if (!res.ok) {
+      const pe = (res.pages || []).map(p => p.err).filter(Boolean)[0];
+      const why = res.err === 'nokey' ? 'Kunci AI belum dipasang di server oleh owner.' : res.err === 'action' ? 'Server tim belum diperbarui untuk scan buku.' : res.err === 'pin' ? 'Kode akses salah.' : pe ? 'AI gagal membaca: ' + pe : 'Gagal membaca foto.';
+      $('#bkStat').textContent = why; $('#bkSub').textContent = 'Coba lagi, atau isi angka manual.'; return;
+    }
+    B0.res = bukuMerge(res.pages); bukuReview();
+  } catch (e) {
+    clearInterval(tick); console.warn('buku', e);
+    const st = $('#bkStat'); if (st) st.textContent = 'Gagal terhubung ke server.'; const sb = $('#bkSub'); if (sb) sb.textContent = 'Periksa internet lalu coba lagi.';
+  }
+}
+const nz = v => (v == null || v === '' ? null : +v);
+function bukuMerge(pages) {
+  const by = new Map(), loose = [], notes = [], dates = [];
+  pages.forEach((pg, pi) => {
+    if (!pg.ok) { notes.push(`Foto ${pi + 1} gagal dibaca (${pg.err}).`); return; }
+    if (pg.date) dates.push(pg.date);
+    if (pg.notes && pg.notes.trim()) notes.push(pg.notes.trim());
+    (pg.rows || []).forEach(r => {
+      const row = { id: itemById(r.item_id) ? r.item_id : null, wn: r.written_name || '', stock: nz(r.stock), in: nz(r.in), out: nz(r.out), sp: nz(r.spoil), bal: nz(r.balance), remark: (r.remark || '').trim(), unclear: r.unclear || [], why: (r.unclear_note || '').trim() };
+      if (!row.id) { if ([row.stock, row.in, row.out, row.sp, row.bal].some(v => v != null)) loose.push(row); return; }
+      const ex = by.get(row.id);
+      if (!ex) { by.set(row.id, row); return; }
+      // barang muncul di 2 foto: gabungkan, tandai kalau angkanya beda
+      for (const f of ['stock', 'in', 'out', 'sp', 'bal']) {
+        if (ex[f] == null) ex[f] = row[f];
+        else if (row[f] != null && row[f] !== ex[f]) { ex.unclear.push(f === 'sp' ? 'spoil' : f === 'bal' ? 'balance' : f); ex.why = [ex.why, `foto lain: ${row[f]}`].filter(Boolean).join('; '); }
+      }
+    });
+  });
+  return { rows: [...by.values()], loose, notes, date: dates[0] || null };
+}
+function bukuRowInfo(r, d) {
+  const open = R(r.id, d).open, flags = new Set(r.unclear);
+  const calc = r.stock != null ? rnd(r.stock + (r.in || 0) - (r.out || 0) - (r.sp || 0)) : null;
+  const msgs = [];
+  if (r.why) msgs.push(r.why);
+  if (r.stock != null && Math.abs(r.stock - open) > 1e-9) msgs.push(`stok awal di app ${fmt(open)}`);
+  if (calc != null && r.bal != null && Math.abs(calc - r.bal) > 1e-9) { flags.add('balance'); msgs.push(`hitungan buku ${fmt(r.stock)}+${fmt(r.in || 0)}−${fmt(r.out || 0)}−${fmt(r.sp || 0)}=${fmt(calc)}, tertulis ${fmt(r.bal)}`); }
+  return { open, calc, flags, msgs, warn: r.unclear.length > 0 || flags.has('balance') };
+}
+function bukuReview() {
+  const B0 = BUKU, R1 = B0.res, d = B0.date;
+  const show = [], same = [];
+  R1.rows.forEach(r => { const inf = bukuRowInfo(r, d); const moves = r.in || r.out || r.sp; ((moves || inf.warn || (r.stock != null && Math.abs(r.stock - inf.open) > 1e-9) || r.remark) ? show : same).push(r); });
+  show.sort((a, b) => S.items.findIndex(i => i.id === a.id) - S.items.findIndex(i => i.id === b.id));
+  const nWarn = show.filter(r => bukuRowInfo(r, d).warn).length;
+  const f = (r, k, lb, cls, fl) => `<label class="${cls} ${fl ? 'bad' : ''}"><span>${lb}</span><input data-b="${k}" inputmode="decimal" value="${r[k] == null ? '' : String(r[k]).replace('.', ',')}" placeholder="0"></label>`;
+  const card = (r, i) => { const inf = bukuRowInfo(r, d); const it = itemById(r.id);
+    return `<div class="card it bk-row ${inf.warn ? 'warn' : ''}" data-bi="${i}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small></div>${inf.warn ? '<span class="badge b-gold">cek</span>' : ''}</div>
+      ${inf.msgs.length || r.remark ? `<div class="bk-why">${[...inf.msgs.map(esc), r.remark ? `Remarks: <b>${esc(r.remark)}</b>` : ''].filter(Boolean).join(' · ')}</div>` : ''}
+      <div class="g5">${f(r, 'stock', 'Stok awal', 'aw', inf.flags.has('stock'))}${f(r, 'in', 'Masuk', 'in', inf.flags.has('in'))}${f(r, 'out', 'Keluar', 'use', inf.flags.has('out'))}${f(r, 'sp', 'Rusak', 'sp', inf.flags.has('spoil'))}${f(r, 'bal', 'Sisa buku', 'ev', inf.flags.has('balance'))}</div></div>`; };
+  const auto = [];
+  show.forEach(r => { const inf = bukuRowInfo(r, d); if (inf.warn) auto.push(`- ${itemById(r.id).name}: ${inf.msgs.join('; ') || 'kurang jelas'}`); if (r.remark) auto.push(`- ${itemById(r.id).name}: ${r.remark}`); });
+  R1.loose.forEach(r => auto.push(`- Baris "${r.wn}" tidak cocok dengan barang mana pun (stok ${r.stock ?? '-'}, masuk ${r.in ?? '-'}, keluar ${r.out ?? '-'}, sisa ${r.bal ?? '-'})`));
+  R1.notes.forEach(n => auto.push('- ' + n));
+  B0.show = show;
+  openSheet('Hasil scan buku stok', `
+    <div class="sc-head"><div class="bk-mini">${B0.photos.map(p => `<img class="sc-thumb" src="${p.thumb}" alt="">`).join('')}</div><div class="grow">
+      <b>${R1.rows.length} barang terbaca</b>
+      <div class="meta">${nWarn ? `<span class="badge b-gold">${nWarn} perlu dicek</span> ` : '<span class="badge b-ok">Semua jelas</span> '}untuk ${fdate(d, 1)}</div></div></div>
+    ${R1.date && R1.date !== d ? `<div class="banner"><div class="grow">Tanggal di foto: <b>${fdate(R1.date)}</b>. Hasil tetap disimpan ke ${fdate(d)}. Ganti tanggal di atas layar Catat kalau salah.</div></div>` : ''}
+    <label class="row" style="gap:8px;margin:12px 0 4px"><input type="checkbox" id="bkAwal" checked> Stok awal ikut buku kalau beda dengan app</label>
+    <div class="stack" style="margin-top:8px">${show.map(card).join('') || '<div class="card empty">Tidak ada angka keluar/masuk di foto.</div>'}</div>
+    ${same.length ? `<p class="small muted" style="margin:10px 2px 0">${same.length} barang lain tanpa perubahan (stok awal sama dengan app).</p>` : ''}
+    <h3>Catatan dari scan</h3>
+    <textarea class="f" id="bkNote" rows="${Math.min(8, auto.length + 1)}" placeholder="Tidak ada catatan">${esc(auto.join('\n'))}</textarea>
+    <p class="small muted" style="margin:6px 0 0">Ditambahkan ke catatan hari ini. Tanda <span class="badge b-gold">cek</span> = tulisan kurang jelas atau hitungan buku tidak cocok; cocokkan dengan buku lalu betulkan angkanya.</p>
+    <div class="btns"><button class="btn gold block" data-act="bkSave">Simpan ke Catat</button></div>`);
+}
+function bukuSave() {
+  const B0 = BUKU; if (!B0 || !B0.show) return;
+  const d = B0.date, ops = [], followAwal = $('#bkAwal').checked;
+  const prev = addDays(d, -1);
+  $$('#sheetBody .bk-row').forEach(el => {
+    const r = B0.show[+el.dataset.bi]; const v = k => { const x = el.querySelector(`[data-b=${k}]`).value.trim(); return x === '' ? null : num(x); };
+    const st = v('stock'), inn = v('in') || 0, out = v('out') || 0, sp = v('sp') || 0;
+    ops.push([`mv:${d}:${r.id}:in`, inn], [`mv:${d}:${r.id}:use`, out], [`mv:${d}:${r.id}:sp`, sp]);
+    if (followAwal && st != null) {
+      if (d <= S.start) ops.push([`open:${r.id}`, st]);
+      else if (Math.abs(st - R(r.id, prev).book) > 1e-9) ops.push([`op:${prev}:${r.id}`, st]);
+      else if (S.days[prev] && S.days[prev].op[r.id] != null && Math.abs(st - S.days[prev].op[r.id]) > 1e-9) ops.push([`op:${prev}:${r.id}`, null]);
+    }
+  });
+  const nt = $('#bkNote').value.trim(), dy = S.days[d];
+  if (nt) { const old = ((dy && dy.note) || '').trim(); const add = 'Catatan scan buku:\n' + nt; if (!old.includes(nt)) ops.push([`note:${d}`, old ? old + '\n\n' + add : add]); }
+  if (!ops.length) { toast('Tidak ada yang disimpan'); return; }
+  setMany(ops); BUKU = null; cur.date = d; closeSheet(); render();
+  toast(`${B0.show.length} barang tersimpan dari foto buku`);
+}
+
 /* ================= LAPORAN ================= */
 function monthRange(off) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + off); const a = iso(d); d.setMonth(d.getMonth() + 1); d.setDate(0); return [a, iso(d)]; }
 function clampRange(a, b) { const l = ledger(); const last = l.dates[l.dates.length - 1] || today(); if (a < S.start) a = S.start; if (b > last) b = last; if (b < a) b = a; return [a, b]; }
@@ -1157,6 +1291,11 @@ document.addEventListener('click', async e => {
     }
     case 'scan': if (!navigator.onLine && !tessWorker) { toast('Scan foto perlu internet. Angka tetap bisa diisi manual.'); break; } $('#fileScan').click(); break;
     case 'scSave': scanSave(); break;
+    case 'buku': bukuStart(); break;
+    case 'bkAdd': $('#fileBuku').click(); break;
+    case 'bkDel': BUKU.photos.splice(+el.dataset.i, 1); bukuPick(); break;
+    case 'bkRun': bukuRun(); break;
+    case 'bkSave': bukuSave(); break;
     case 'scDate': if (SCAN && SCAN.date) {
       $$('#sheetBody .sc-row[data-i]').forEach(r => { const o = SCAN.rows[+r.dataset.i], q = r.querySelector('[data-sc=q]').value.trim(), m = menuById(r.querySelector('[data-sc=m]').value);
         o.qty = q === '' ? null : num(q); if (m && m !== o.m) { o.names = o.names.length ? o.names : []; o.m = m; } if (!r.classList.contains('warn')) o.flag = false; });
@@ -1203,6 +1342,7 @@ document.addEventListener('change', e => {
   if (t.id === 'dpick' && t.value) { cur.date = t.value < S.start ? S.start : t.value; invalidate(); render(); return; }
   if (t.id === 'rFrom' || t.id === 'rTo') { cur.rep = { from: $('#rFrom').value || S.start, to: $('#rTo').value || today(), p: '' }; render(); return; }
   if (t.id === 'fileScan' && t.files[0]) { const f = t.files[0]; t.value = ''; runScan(f); return; }
+  if (t.id === 'fileBuku' && t.files.length) { const fs = [...t.files]; t.value = ''; if (BUKU) bukuAdd(fs); return; }
   if (t.id === 'fileRestore' && t.files[0]) { doRestore(t.files[0]); t.value = ''; }
 });
 document.addEventListener('keydown', e => {

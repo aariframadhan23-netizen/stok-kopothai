@@ -271,6 +271,16 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
 .sc-row.warn .sc-q{border-color:#E2BE78;background:var(--amber-soft)}
 .crop{display:block;max-width:100%;max-height:44px;margin-top:6px;border-radius:6px;border:1px solid var(--line)}
 .sc-un{margin-top:12px}
+.bk-photos{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 6px}
+.bk-ph{position:relative}
+.bk-ph img{width:92px;height:122px;object-fit:cover;object-position:top;border-radius:12px;border:1px solid var(--line);display:block}
+.bk-ph .ib{position:absolute;top:-8px;right:-8px;background:#fff;border:1px solid var(--line-2);border-radius:50%;width:28px;height:28px}
+.bk-add{width:92px;height:122px;border:2px dashed var(--line-2);border-radius:12px;background:var(--sage-soft);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--green);font:inherit;font-weight:700;font-size:12.5px;cursor:pointer;text-align:center;padding:6px}
+.bk-add b{font-size:28px;line-height:1}
+.bk-mini{display:flex;gap:6px}
+.bk-row.warn{box-shadow:inset 3px 0 0 var(--amber)}
+.bk-why{font-size:12.5px;color:var(--ink-2);margin-top:6px;line-height:1.4}
+.g5 label.bad input{border-color:#E2BE78;background:var(--amber-soft)}
 .sc-un summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0;font-weight:600}
 .sheet .banner .btn{flex:none}
 /* pemberitahuan update */
@@ -359,6 +369,7 @@ table.t{font-size:14px}
 <div class="upd" id="upd" role="status"><span>Versi baru tersedia</span><button class="go" data-act="doUpdate">Perbarui</button><button class="x2" data-act="hideUpd" aria-label="Nanti saja">×</button></div>
 <input type="file" id="fileRestore" accept="application/json,.json" class="hidden">
 <input type="file" id="fileScan" accept="image/*" class="hidden">
+<input type="file" id="fileBuku" accept="image/*" multiple class="hidden">
 
 <script>window.KPT_API = 'https://script.google.com/macros/s/AKfycbyDJhOWYUCgnMn4fnFgjnPYwkuNsctPaA1xF758X1IyIOGKZ-PGd74o0HuIUMA0TpE4Eg/exec';</script>
 <script src="app.js"></script>
