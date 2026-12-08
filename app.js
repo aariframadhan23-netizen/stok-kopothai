@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.1.2';
+const APP_VERSION = '2.2.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -1121,6 +1121,8 @@ document.addEventListener('click', async e => {
       SCAN.target = SCAN.date; scanReview();
     } break;
     case 'scZoom': el.classList.toggle('big'); el.closest('.sc-head').classList.toggle('big'); if (el.classList.contains('big') && SCAN && SCAN.canvas) el.src = SCAN.canvas.toDataURL('image/jpeg', 0.85); break;
+    case 'doUpdate': save(true); el.disabled = true; el.textContent = 'Memuat…'; location.reload(); break;
+    case 'hideUpd': $('#upd').classList.remove('on'); break;
     case 'backup': doBackup(); break;
     case 'restore': $('#fileRestore').click(); break;
     case 'install': if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; render(); } break;
@@ -1183,5 +1185,17 @@ setTab('stok'); setNet();
 if (API && !M.pin) showLogin();
 else if (API) sync();
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 30000);
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(console.warn);
+/* ---------- update otomatis ----------
+   Versi baru diunduh diam-diam. Begitu siap, muncul "Versi baru tersedia" + tombol Perbarui. */
+function showUpdate() { const u = $('#upd'); if (u) u.classList.add('on'); }
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadCtl = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl) showUpdate(); });
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const check = () => { if (navigator.onLine) reg.update().catch(() => { }); };
+    setInterval(() => { if (document.visibilityState === 'visible') check(); }, 30 * 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    window.addEventListener('online', check);
+  }).catch(console.warn);
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });

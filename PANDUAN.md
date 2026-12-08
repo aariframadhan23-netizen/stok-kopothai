@@ -38,6 +38,12 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 3. **Catat → Hitung Fisik** (kalau sempat). Isi sisa nyata di akhir hari. Stok besok mulai dari angka ini.
 4. **Status cek & catatan.** Pilih Sesuai atau Janggal, lalu tulis catatan.
 
+## Update aplikasi
+- Aplikasi di HP memperbarui dirinya sendiri, jadi tidak perlu install ulang.
+- Kalau ada versi baru, muncul tulisan **Versi baru tersedia** di bawah. Ketuk **Perbarui**.
+- Data tidak hilang saat update.
+- HP yang sedang offline ikut update begitu dapat internet.
+
 ## Laporan
 | Bagian | Isi |
 |---|---|
