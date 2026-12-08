@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.5.2';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -249,15 +249,16 @@ function dayIssues(d) {
   const out = []; const dy = S.days[d];
   for (const it of activeItems()) {
     const r = R(it.id, d);
-    if (r.book < 0) out.push({ t: 'red', it, msg: `Sisa minus (${fmt(r.book)} ${it.unit}). Ada angka yang kurang dicatat?` });
+    if (r.book < 0) out.push({ t: 'red', it, msg: `Sisa minus (${fmt(r.book)} ${it.unit}). Ada barang masuk yang belum dicatat?` });
     if (r.adj) out.push({ t: 'blue', it, msg: `Hitung fisik ${fmt(r.close)}, sisa di buku ${fmt(r.book)} → selisih ${fsign(r.adj)} ${it.unit}.` });
   }
   if (dy && salesTotal(d) > 0) {
     const nd = need(d);
     for (const id of Object.keys(nd)) {
       const it = itemById(id); if (!it) continue;
-      const u = R(id, d).use, diff = rnd(u - nd[id]);
-      if (Math.abs(diff) >= 0.01) out.push({ t: diff > 0 ? 'red' : 'gold', it, msg: diff > 0 ? `Keluar ${fmt(u)}, seharusnya ${fmt(nd[id])} → boros ${fmt(diff)} ${it.unit}.` : `Keluar ${fmt(u)}, seharusnya ${fmt(nd[id])} → kurang dicatat ${fmt(-diff)} ${it.unit}.` });
+      // Selisih = seharusnya − keluar. Plus = kelebihan (keluar lebih sedikit), minus = boros.
+      const u = R(id, d).use, sel = rnd(nd[id] - u);
+      if (Math.abs(sel) >= 0.01) out.push({ t: sel < 0 ? 'red' : 'gold', it, msg: sel < 0 ? `Keluar ${fmt(u)}, seharusnya ${fmt(nd[id])} → selisih ${fsign(sel)} ${it.unit} (boros).` : `Keluar ${fmt(u)}, seharusnya ${fmt(nd[id])} → selisih ${fsign(sel)} ${it.unit} (kelebihan, keluar lebih sedikit dari seharusnya).` });
     }
   }
   return out;
@@ -475,7 +476,7 @@ function vJual(v) {
   <h3>Catatan penjualan</h3>
   <textarea class="f" id="saleNote" rows="3" placeholder="Tidak dihitung sebagai porsi, mis. Black Tea Review 5 pcs (gratis), Affogato 1 pcs">${esc((dy && dy.snote) || '')}</textarea>
   <h3>Pemakaian bahan: seharusnya vs dicatat</h3>
-  <p class="hint">Seharusnya = penjualan × resep. Dicatat = kolom <b>Keluar</b> di menu Catat.</p>
+  <p class="hint">Seharusnya = penjualan × resep. Dicatat = kolom <b>Keluar</b> di menu Catat. Selisih = seharusnya − dicatat: <b>minus = boros</b>, <b>plus = kelebihan</b>.</p>
   <div id="cmp"></div>
   <div style="margin-top:12px"><button class="btn sm" data-act="go" data-to="more" data-more="resep">Atur resep per menu</button></div>
   <div style="height:16px"></div>`;
@@ -488,7 +489,7 @@ function renderCmp() {
   if (!salesTotal(cur.date)) { box.innerHTML = '<div class="card empty">Isi jumlah penjualan di atas, kebutuhan bahan langsung terhitung.</div>'; return; }
   box.innerHTML = `<div class="tbl-wrap"><table class="t"><thead><tr><th>Bahan</th><th>Harus</th><th>Dicatat</th><th>Selisih</th></tr></thead><tbody>
   ${ids.map(id => { const it = itemById(id); if (!it) return ''; const n = nd[id] || 0, u = R(id, cur.date).use, d = rnd(u - n);
-    return `<tr><td>${esc(it.name)}</td><td>${fmt(n)}</td><td>${fmt(u)}</td><td>${Math.abs(d) < 0.01 ? '<span class="badge b-ok">Pas</span>' : d > 0 ? `<span class="badge b-red">Boros +${fmt(d)}</span>` : `<span class="badge b-gold">Kurang ${fmt(-d)}</span>`}</td></tr>`; }).join('')}
+    return `<tr><td>${esc(it.name)}</td><td>${fmt(n)}</td><td>${fmt(u)}</td><td>${Math.abs(d) < 0.01 ? '<span class="badge b-ok">Pas</span>' : d > 0 ? `<span class="badge b-red">Boros ${fsign(-d)}</span>` : `<span class="badge b-gold">Kelebihan ${fsign(-d)}</span>`}</td></tr>`; }).join('')}
   </tbody></table></div>`;
 }
 function setSale(mid, q, row) {
@@ -1029,14 +1030,14 @@ function renderRep(a, b) {
     const per = {}; ds.forEach(d => { per[d] = need(d); });
     const sold = ds.filter(d => salesTotal(d) > 0);
     const rows = ids.map(id => { const it = itemById(id); let n = 0, u = 0; const dd = {};
-      sold.forEach(d => { const nn = per[d][id] || 0, uu = R(id, d).use; n += nn; u += uu; dd[d] = rnd(uu - nn); });
-      return { it, n: rnd(n), u: rnd(u), d: rnd(u - n), dd }; }).filter(o => o.it && o.it.active !== false);
+      sold.forEach(d => { const nn = per[d][id] || 0, uu = R(id, d).use; n += nn; u += uu; dd[d] = rnd(nn - uu); });
+      return { it, n: rnd(n), u: rnd(u), d: rnd(n - u), dd }; }).filter(o => o.it && o.it.active !== false);
     repCSV = { name: `kontrol_pemakaian_${a}_${b}`, rows: [['Bahan', 'Satuan', 'Seharusnya', 'Dicatat', 'Selisih', ...sold], ...rows.map(o => [o.it.name, o.it.unit, o.n, o.u, o.d, ...sold.map(d => o.dd[d])])] };
-    box.innerHTML = sold.length ? `<p class="hint">Dari ${sold.length} hari yang penjualannya sudah diisi. <b class="neg">Merah</b> = lebih boros dari seharusnya. <b class="goldc">Kuning</b> = lebih sedikit (efisien / lupa dicatat).</p>
+    box.innerHTML = sold.length ? `<p class="hint">Dari ${sold.length} hari yang penjualannya sudah diisi. Selisih = seharusnya − dicatat. <b class="neg">Merah (−)</b> = boros, keluar lebih banyak dari seharusnya. <b class="goldc">Kuning (+)</b> = kelebihan, keluar lebih sedikit dari seharusnya.</p>
       <div class="tbl-wrap"><table class="t"><thead><tr><th>Bahan</th><th>Harus</th><th>Dicatat</th><th>Selisih</th></tr></thead><tbody>
-      ${rows.map(o => `<tr><td>${esc(o.it.name)}</td><td>${fmt(o.n)}</td><td>${fmt(o.u)}</td><td>${Math.abs(o.d) < 0.01 ? '<span class="badge b-ok">Pas</span>' : `<span class="badge ${o.d > 0 ? 'b-red' : 'b-gold'}">${fsign(o.d)}</span>`}</td></tr>`).join('')}</tbody></table></div>
+      ${rows.map(o => `<tr><td>${esc(o.it.name)}</td><td>${fmt(o.n)}</td><td>${fmt(o.u)}</td><td>${Math.abs(o.d) < 0.01 ? '<span class="badge b-ok">Pas</span>' : `<span class="badge ${o.d < 0 ? 'b-red' : 'b-gold'}">${o.d < 0 ? 'Boros' : 'Kelebihan'} ${fsign(o.d)}</span>`}</td></tr>`).join('')}</tbody></table></div>
       <h3>Selisih per hari</h3><div class="tbl-wrap"><table class="t"><thead><tr><th>Bahan</th>${sold.map(d => `<th>${fshort(d)}</th>`).join('')}</tr></thead><tbody>
-      ${rows.map(o => `<tr><td>${esc(o.it.name)}</td>${sold.map(d => { const x = o.dd[d]; return `<td class="${Math.abs(x) < 0.01 ? 'z' : x > 0 ? 'neg' : 'goldc'}">${Math.abs(x) < 0.01 ? '–' : fsign(x)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
+      ${rows.map(o => `<tr><td>${esc(o.it.name)}</td>${sold.map(d => { const x = o.dd[d]; return `<td class="${Math.abs(x) < 0.01 ? 'z' : x < 0 ? 'neg' : 'goldc'}">${Math.abs(x) < 0.01 ? '–' : fsign(x)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
       : '<div class="card empty">Belum ada data penjualan di rentang ini.</div>';
   } else {
     const menus = S.menus; const tot = {}; menus.forEach(m => tot[m.id] = 0);

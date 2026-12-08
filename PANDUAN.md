@@ -48,7 +48,7 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 | Bagian | Isi |
 |---|---|
 | Stok | Awal, masuk, pakai, event, rusak, koreksi, dan akhir per barang. Rentang tanggal bebas. |
-| Kontrol | Pemakaian seharusnya dibanding tercatat (boros atau kurang), total dan per hari. |
+| Kontrol | Pemakaian seharusnya dibanding tercatat (selisih = seharusnya − dicatat: minus = boros, plus = kelebihan), total dan per hari. |
 | Penjualan | Porsi per menu beserta persentasenya. |
 | Aktivitas | Siapa mengubah apa, dan kapan, dari semua anggota tim. |
 
