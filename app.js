@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.3.2';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);

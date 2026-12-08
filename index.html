@@ -27,12 +27,12 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{background:var(--bg)}
-html,body{margin:0;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+html,body{margin:0;color:var(--ink);font:500 16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",Roboto,sans-serif}
 body{min-height:100vh;padding-bottom:calc(78px + var(--safe-b))}
 /* latar pola logo (aset desain KoPoThai) */
-body::before,#login{background:var(--bg) url(bg.jpg) center/cover no-repeat}
+body::before,#login{--fade:linear-gradient(rgba(196,191,147,.64),rgba(196,191,147,.64));background:var(--fade),url(bg.jpg) center/cover no-repeat var(--bg)}
 body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
-@media (min-width:700px){body::before,#login{background-image:url(bg-lebar.jpg)}}
+@media (min-width:700px){body::before,#login{background:var(--fade),url(bg-lebar.jpg) center top/900px auto repeat var(--bg)}}
 #view .pagehead .eyebrow,#view .pagehead .muted,#view h3,#view .hint,#view .foot,#view .bigtotal span{color:var(--on-bg-2)}
 #view .card h3,#view .card .hint,#view .list .hint{color:var(--muted)}
 #view .pagehead .eyebrow,#view h3{color:var(--on-bg)}
@@ -279,6 +279,56 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
 .upd button{border:0;cursor:pointer;font:inherit}
 .upd .go{background:var(--yellow);color:var(--brand);border-radius:10px;padding:8px 14px;font-weight:700}
 .upd .x2{background:none;color:#C9C6A8;font-size:20px;line-height:1;padding:4px 8px}
+/* tipografi tebal & besar */
+h2{font-size:28px;font-weight:800;letter-spacing:-.5px}
+h3{font-size:13px;font-weight:800;letter-spacing:1px}
+.eyebrow{font-size:12.5px;font-weight:800}
+.hint{font-size:14px;font-weight:500}
+.foot{font-size:13px;font-weight:600}
+.meta{font-size:13px;font-weight:500}
+.li .nm,.mi .nm{font-size:16px;font-weight:700}
+.qty b{font-size:21px;font-weight:800}
+.qty small{font-size:12px;font-weight:600}
+.stat b{font-size:28px;font-weight:800}
+.stat b.sm{font-size:19px}
+.stat span{font-size:13px;font-weight:600}
+.chip{font-size:14px;font-weight:600}
+.hero-k{font-size:12.5px;font-weight:800}
+.hero-s{font-size:13px;font-weight:600}
+.hero>b{font-size:50px;font-weight:800}
+.hero-list span{font-size:13px;font-weight:600}
+.tabs button{font-size:11.5px;font-weight:600}
+.tabs button.on{font-weight:800}
+.brand span{font-size:12px;font-weight:700}
+.netpill{font-size:12.5px;font-weight:600}
+.btn{font-size:15px;font-weight:700}
+.btn.sm{font-size:14px}
+.seg button{font-size:14px;font-weight:700}
+.badge{font-size:12px;font-weight:800}
+label.fl{font-size:13px;font-weight:700}
+.g5 span{font-size:11.5px;font-weight:700}
+.g4 span,.op span.lb{font-size:12px;font-weight:700}
+.it-h .nm{font-size:15.5px;font-weight:800}
+.it-h .nm small{font-size:12px;font-weight:600}
+.flow{font-size:13px;font-weight:500}
+.flow b{font-size:15px;font-weight:800}
+.flow .sisa b{font-size:18px}
+.dlabel{font-weight:800;font-size:16px}
+table.t{font-size:14px}
+.t th{font-size:11.5px;font-weight:800}
+.t td:first-child{font-size:13.5px;font-weight:700}
+.bigtotal b{font-size:38px;font-weight:800}
+.bigtotal span{font-size:14px;font-weight:600}
+.bignum{font-weight:800}
+.nav-li b{font-size:16px;font-weight:700}
+.nav-li small{font-size:13px;font-weight:500}
+.profile b{font-size:17px;font-weight:800}
+.act,.issue{font-size:14.5px}
+.banner{font-size:14px;font-weight:500}
+.sheet .hd b{font-size:19px;font-weight:800}
+.login-card h1{font-size:28px;font-weight:800}
+.toast{font-size:15px;font-weight:600}
+.pagehead .muted{font-weight:700;font-size:14px}
 @media (min-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
