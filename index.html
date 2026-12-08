@@ -14,7 +14,7 @@
 <title>Stok KO PO THAI</title>
 <style>
 :root{
-  --bg:#F3F2EA;--surface:#FFFFFF;--soft:#EFEEE3;--line:#E4E2D4;--line-2:#D5D2BF;
+  --bg:#BCB686;--on-bg:#2F3A2A;--on-bg-2:#3F4B37;--surface:#FFFFFF;--soft:#EFEEE3;--line:#E4E2D4;--line-2:#D5D2BF;
   --ink:#1D251B;--ink-2:#3A4636;--muted:#767E6E;
   --brand:#2D3D2A;--brand-2:#3A4D36;
   --green:#476745;--green-2:#3A5638;--green-soft:#E8EDDE;
@@ -26,8 +26,16 @@
   --shadow:0 1px 2px rgba(29,37,27,.04),0 4px 14px rgba(29,37,27,.05);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+html{background:var(--bg)}
+html,body{margin:0;color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
 body{min-height:100vh;padding-bottom:calc(78px + var(--safe-b))}
+/* latar pola logo (aset desain KoPoThai) */
+body::before,#login{background:var(--bg) url(bg.jpg) center/cover no-repeat}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none}
+@media (min-width:700px){body::before,#login{background-image:url(bg-lebar.jpg)}}
+#view .pagehead .eyebrow,#view .pagehead .muted,#view h3,#view .hint,#view .foot,#view .bigtotal span{color:var(--on-bg-2)}
+#view .card h3,#view .card .hint,#view .list .hint{color:var(--muted)}
+#view .pagehead .eyebrow,#view h3{color:var(--on-bg)}
 button,input,select,textarea{font:inherit;color:inherit}
 b,.stat b,.qty b,.bignum,.bigtotal b,.flow b,.t td{font-variant-numeric:tabular-nums}
 .wrap{max-width:640px;margin:0 auto;padding:0 14px}
@@ -221,9 +229,9 @@ table.t{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
 .act:first-child{border-top:0}
 .linkbox{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;word-break:break-all}
 /* login */
-#login{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:20px;background:radial-gradient(120% 90% at 50% 0%,#40553A 0%,#2D3D2A 50%,#1E291C 100%);overflow:auto}
+#login{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:20px;overflow:auto}
 #login.on{display:flex}
-.login-card{width:100%;max-width:380px;background:var(--surface);border-radius:22px;padding:26px 22px 20px;box-shadow:0 20px 50px rgba(0,0,0,.35);text-align:center}
+.login-card{width:100%;max-width:380px;background:var(--surface);border-radius:22px;padding:26px 22px 20px;box-shadow:0 20px 50px rgba(45,61,42,.28);text-align:center}
 .login-card h1{margin:4px 0 6px;font-size:26px;letter-spacing:-.4px}
 .login-card>p.muted{margin:0 0 6px;font-size:13.5px}
 .login-card label.fl,.login-card input{text-align:left}
