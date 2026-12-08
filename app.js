@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.5.1';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -391,7 +391,7 @@ function vInput(v) {
   v.innerHTML = `
   ${dateBar()}
   <div class="seg"><button data-mode="mv" class="${cur.mode === 'mv' ? 'on' : ''}">Masuk & Keluar</button><button data-mode="op" class="${cur.mode === 'op' ? 'on' : ''}">Hitung Fisik</button></div>
-  ${cur.mode === 'mv' ? `<button class="btn gold block scanbtn" data-act="buku"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Isi dari foto buku stok</button>` : ''}
+  ${cur.mode === 'mv' && SCAN_BUKU ? `<button class="btn gold block scanbtn" data-act="buku"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Isi dari foto buku stok</button>` : ''}
   <p class="hint">${cur.mode === 'mv' ? 'Isi angka dari buku dapur. <b>Stok awal</b> otomatis dari sisa kemarin (boleh diubah kalau beda). <b>Sisa</b> langsung terhitung & terkirim ke tim.' : 'Isi hasil hitung barang di akhir hari (sisa nyata). Kosongkan kalau tidak dihitung.'}</p>
   ${searchBox('Cari barang…')}
   ${catChips(`<button class="chip ${cur.filled ? 'on' : ''}" data-act="filled">Yang terisi</button>`)}
@@ -595,6 +595,8 @@ function prepLine(ln) {
   const toks = (ln.words || []).map(w => ({ w, t: (w.text || '').trim() })).filter(o => o.t);
   if (!toks.length) return null;
   toks.forEach(o => { o.price = isPrice(o.t); o.q = o.price ? null : qtyTok(o.t); });
+  // "Fish Ball 2 Pcs" / "Egg 1 Pcs": angka sebelum Pcs adalah bagian nama, bukan jumlah
+  toks.forEach((o, i) => { if (o.q && toks[i + 1] && /^(pcs?|pc|biji|btr|butir)\)?$/i.test(toks[i + 1].t)) o.q = null; });
   let qPick = null;
   toks.forEach((o, i) => {
     if (/^[xX×@]$/.test(o.t)) { if (toks[i - 1] && toks[i - 1].q) toks[i - 1].q.x = true; o.q = null; }
@@ -643,20 +645,26 @@ async function verifyNumbers(lines, worker) {
 let SCAN_CANVAS = null;
 /* Menu additional dikenali dari kata kunci di bagian mana pun struk (juga kalau tercatat
    sebagai pilihan/option menu lain). Black Tea Review & Affogato hanya masuk catatan. */
-const ADD_KW = [/TELUR|(EXTRA|ADD|TAMBAH\w*)EGG|EGG(EXTRA|ADD|TAMBAH\w*)/, /BAKSO|FISHBALL/, /UDANG|SHRIMP|PRAWN/, /NASI|RICE/, /ICECUBE|ESBATU/];
+const ADDS = [
+  { menu: /EGG|TELUR/, strong: /TELUR|(EXTRA|ADD|TAMBAH\w*)EGG|EGG(EXTRA|TAMBAH\w*)|^EGGS?(PCS?)?$/, weak: /EGG/ },
+  { menu: /FISHBALL|BAKSO/, strong: /FISHBALL|BAKSO/ },
+  { menu: /SHRIMP|UDANG|PRAWN/, strong: /SHRIMP|UDANG|PRAWN/ },
+  { menu: /RICE|NASI/, strong: /(^|[^P])RICE|NASI/ },
+  { menu: /ICECUBE|ESBATU/, strong: /ICECUBE|ESBATU/ }
+];
 const NOTE_KW = /REVIEW|AFFOGATO/, OPT_NOISE = /HALFCOOKED|FULLYCOOKED|COOKED|MATANG|LEVEL|SPICY|PEDAS|SUGAR|GULA|TEMPERATURE|NOODLETYPE/;
+const ADD_CAT = /^(ADDITIONAL|ADDON|EXTRA|TAMBAHAN|TOPPING)/, OTHER_CAT = /^(NOODLETYPE|ICELEVEL|SUGARLEVEL|SUGAR|TEMPERATURE|SPICYLEVEL|SPICY|EGGHALF|EGGFULLY|OPTIONCATEGORY)/;
 function addTargets() {
-  return ADD_KW.map(rx => ({ rx, m: S.menus.find(m => m.add && m.active !== false && rx.test(letters(m.name))) })).filter(x => x.m);
+  return ADDS.map(a => Object.assign({ m: S.menus.find(m => m.add && m.active !== false && a.menu.test(letters(m.name))) }, a)).filter(x => x.m);
 }
-function addHit(L, ats, itemRow) {
-  const n = L.nm; if (!n) return null;
-  const a = ats.find(x => x.rx.test(n)); if (a) return a;
-  if (itemRow && /^EGGS?$/.test(n)) return ats.find(x => x.rx.test('TELUR')) || null;
-  return null;
+function addHit(L, ats, inAdd) { // inAdd = baris ada di kategori "Additional"
+  const n = L.nm.replace(ADD_CAT, ''); if (!n) return null;
+  return ats.find(x => x.strong.test(n)) || (inAdd ? ats.find(x => x.weak && x.weak.test(n)) : null) || null;
 }
 const noteText = (L, q) => `${L.nameRaw.replace(/\s+/g, ' ').trim()} ${q} pcs`;
 async function parseOCR(data, canvas, worker) {
-  const targets = matchTargets(), ats = addTargets();
+  const targets = matchTargets(), ats = addTargets(), mainT = targets.filter(t => !(t.m && t.m.add));
+  const isMain = L => { const b = bestTarget(L, mainT); return !!(b && b.s >= 0.8 && !(b.t.m && b.t.m.add)); };
   const rows = new Map(), un = [], notes = [];
   const union = (a, b) => (!a ? b : !b ? a : { x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
   const add = (m, qty, flag, bbox, text, name) => {
@@ -675,7 +683,7 @@ async function parseOCR(data, canvas, worker) {
 
   if (tableMode) {
     // Laporan "All Items": baris menu = "Nama  Quantity  N  Total"; baris di bawahnya = pilihan/varian
-    let started = !lines.some(L => L.all === 'ALLITEMS'), parent = null;
+    let started = !lines.some(L => L.all === 'ALLITEMS'), parent = null, inAdd = false;
     const closeParent = () => {
       if (!parent) return; const P = parent; parent = null;
       const sum = [...P.got.values()].reduce((a, g) => a + g.q, 0);
@@ -686,20 +694,25 @@ async function parseOCR(data, canvas, worker) {
       if (!started) { if (L.all === 'ALLITEMS') started = true; continue; }
       if (L.all.startsWith('ALLITEMOPTION')) break;
       if (L.qRow) {
-        closeParent();
+        closeParent(); inAdd = false;
         if (NOTE_KW.test(L.nm)) { notes.push(noteText(L, L.pick.q.n)); continue; }
-        const a = addHit(L, ats, true);
+        // menu tambahan yang dijual sebagai item sendiri, mis. "Egg 1 Pcs", "Rice", "Ice Cube"
+        const a = !isMain(L) && addHit(L, ats, false);
         if (a) { add(a.m, L.pick.q.n, numUnsure(L, L.pick), L.bbox, L.text, L.name); continue; }
         const b = bestTarget(L, targets);
         if (!b || b.s < 0.6) { if (L.nm.length >= 3 && un.length < 10) un.push({ qty: L.pick.q.n, text: L.text, name: L.name, bbox: L.bbox }); continue; }
         const fl = numUnsure(L, L.pick) || nameUnsure(b);
         if (b.t.fam) parent = { fam: b.t.fam, total: L.pick.q.n, flag: fl, bbox: L.bbox, text: L.text, got: new Map() };
         else add(b.t.m, L.pick.q.n, fl, L.bbox, L.text, L.name);
-      } else if (L.pick && !OPT_NOISE.test(L.nm) && (NOTE_KW.test(L.nm) || addHit(L, ats, false))) {
-        // additional / catatan yang tercatat sebagai pilihan menu lain → selalu ditandai cek
+      } else if (L.pick && (ADD_CAT.test(L.nm) || (inAdd && !OTHER_CAT.test(L.nm)) || (!OPT_NOISE.test(L.nm) && (NOTE_KW.test(L.nm) || addHit(L, ats, false))))) {
+        // pilihan "Additional" di dalam menu lain (mis. Po Yum Noodle → Additional: Fish Ball 2 Pcs)
+        if (ADD_CAT.test(L.nm)) inAdd = true;
+        const a = addHit(L, ats, true);
         if (NOTE_KW.test(L.nm)) notes.push(noteText(L, L.pick.q.n));
-        else add(addHit(L, ats, false).m, L.pick.q.n, true, L.bbox, L.text, null);
+        else if (a) add(a.m, L.pick.q.n, numUnsure(L, L.pick), L.bbox, L.text, null);
+        else if (un.length < 10) un.push({ qty: L.pick.q.n, text: L.text, name: L.name, bbox: L.bbox });
       } else if (parent && L.pick) {
+        if (OTHER_CAT.test(L.nm)) inAdd = false;
         const v = pickVariant(parent.fam, L.all); if (!v) continue;
         const g = parent.got.get(v.m.id) || { q: 0, flag: false, bbox: null, text: L.text };
         g.q += L.pick.q.n; g.flag = g.flag || numUnsure(L, L.pick); g.bbox = union(g.bbox, L.bbox); parent.got.set(v.m.id, g);
@@ -712,7 +725,7 @@ async function parseOCR(data, canvas, worker) {
     const flushPending = () => { if (pending) { add(pending.m, null, true, pending.bbox, pending.text, pending.name); pending = null; } };
     for (const L of lines) {
       if (NOTE_KW.test(L.nm)) { flushPending(); notes.push(noteText(L, L.pick ? L.pick.q.n : 1)); continue; }
-      const a = !OPT_NOISE.test(L.nm) && addHit(L, ats, L.nm.length <= 5);
+      const a = !OPT_NOISE.test(L.nm) && !isMain(L) && addHit(L, ats, ADD_CAT.test(L.nm));
       if (a && L.pick) { flushPending(); add(a.m, L.pick.q.n, numUnsure(L, L.pick), L.bbox, L.text, L.name); continue; }
       const b = bestTarget(L, targets), skip = isSkip(L);
       const strong = b && b.s >= 0.6 && !(skip && b.s < 0.85);
@@ -816,6 +829,7 @@ function scanSave() {
    Tulisan tangan dibaca AI (Claude) lewat server tim; kunci API hanya ada di server.
    Biasanya 2 foto (2 lembar). Angka/nama yang kurang jelas ditandai "cek" + catatannya. */
 let BUKU = null;
+const SCAN_BUKU = false; // ditunda atas permintaan owner; aktifkan setelah kunci AI dipasang di server
 async function bukuImage(file) {
   const url = URL.createObjectURL(file);
   try {
