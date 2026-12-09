@@ -7,11 +7,27 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 
 ## Cara masuk
 1. Buka link di HP, tablet, atau laptop.
-2. Isi **nama kamu**. Nama ini tercatat di setiap angka yang kamu masukkan.
-3. Isi **kode akses tim**, yaitu 6 angka. Minta kodenya ke owner. Kode **tidak** ditulis di sini karena repo GitHub ini publik.
-4. Pasang di layar utama:
+2. Isi **nama** dan **PIN pribadi** kamu (6 angka). Setiap orang punya akun sendiri; minta PIN ke owner/admin. PIN jangan dipinjamkan, karena setiap angka yang masuk tercatat atas nama akunmu.
+3. Ganti PIN sendiri kapan saja di **Lainnya → Ganti PIN saya**.
+4. Kalau HP dipakai bergantian, selalu **Keluar** dulu (Lainnya → Keluar / ganti orang). Data di HP itu ikut dihapus; data tim tetap aman di server.
+5. Pasang di layar utama:
    - Android (Chrome): menu ⋮ → *Instal aplikasi*.
    - iPhone (Safari): tombol Bagikan → *Tambahkan ke Layar Utama*.
+
+## Akun & hak akses
+| | Karyawan | Owner/Admin |
+|---|---|---|
+| Menu yang terlihat | Catat & Lainnya saja | Semua |
+| Catat (masuk, keluar, rusak, event, hitung sisa, catatan) | Hari ini & kemarin, selama belum dicek owner | Semua tanggal |
+| Penjualan, resep, laporan, stok buku | Tidak bisa melihat | Ya |
+| Kelola akun, monitoring karyawan | Tidak | Ya |
+
+- Aturan ini dijaga **server**, bukan cuma disembunyikan di aplikasi, jadi tidak bisa diakali dari HP.
+- Karyawan **tidak melihat stok buku/sisa** saat mengisi, supaya hitung sisa benar-benar dihitung (bukan disalin). Aplikasi yang membandingkan.
+- Begitu owner memberi status **Sesuai** atau **Janggal** di Catat, tanggal itu **terkunci** untuk karyawan.
+- Selesai mengisi, karyawan menekan **Selesai — laporan sudah lengkap**. Owner melihat siapa dan jam berapa.
+- Akun dibuat di **Lainnya → Pengguna & akses**: tambah orang, pilih peran, PIN dibuat otomatis dan hanya tampil sekali. Di sana juga bisa membuat PIN baru, mengganti peran, atau menonaktifkan akun (orang itu langsung keluar dari semua HP).
+- Salah PIN 5 kali → akun itu dikunci 15 menit.
 
 ## Tanpa internet
 - Setelah pernah dibuka sekali, aplikasi tetap bisa dipakai tanpa sinyal.
@@ -51,6 +67,7 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 | Kontrol | Pemakaian seharusnya dibanding tercatat (selisih = seharusnya − dicatat: minus = boros, plus = kelebihan), total dan per hari. |
 | Penjualan | Porsi per menu beserta persentasenya. |
 | Aktivitas | Siapa mengubah apa, dan kapan, dari semua anggota tim. |
+| Karyawan | Monitoring per tanggal: siapa mengisi, jam berapa, sudah tandai selesai atau belum, **cocok resep** (keluar dicatat vs penjualan × resep), **fisik pas** (hitung sisa vs sisa di buku), isian yang diubah (termasuk mengubah isian orang lain), dan percobaan yang **ditolak**. Plus ringkasan 7 hari per orang. |
 
 Ekspor yang tersedia: CSV untuk Excel, ringkasan untuk WhatsApp, dan salin ke sheet UPDATE STOK.
 
@@ -58,10 +75,11 @@ Ekspor yang tersedia: CSV untuk Excel, ringkasan untuk WhatsApp, dan salin ke sh
 - Data tim disimpan di Google Sheet **"Database Stok KO PO THAI (jangan diedit manual)"** di akun aariframadhan23@gmail.com, tab **LOG**. Setiap baris berisi satu perubahan dan siapa yang membuatnya.
 - **Jangan menghapus atau mengubah baris di tab LOG.** Kalau ada angka yang salah, perbaiki lewat aplikasi.
 - Servernya adalah proyek Apps Script **"Server Stok KO PO THAI"** di akun yang sama. Kodenya ada di folder `kopothai-stok-server/Code.gs` di Mac, dan tidak ada di GitHub.
-- **Ganti kode akses** (misalnya ada karyawan yang keluar):
-  1. Buka proyek Apps Script itu.
-  2. Di fungsi `gantiPIN`, ubah angka `PIN_BARU`, lalu jalankan fungsi tersebut.
-  3. Semua HP akan diminta memasukkan kode baru.
+- Kolom **oleh** dan **id akun** di tab LOG diisi server dari akun yang masuk, jadi tidak bisa dipalsukan dari HP.
+- Percobaan mengubah data yang tidak diizinkan dicatat di tab **DITOLAK**.
+- **Karyawan keluar:** nonaktifkan akunnya di Pengguna & akses. Tidak perlu mengganti PIN orang lain.
+- **Lupa PIN admin:** buka proyek Apps Script → fungsi `buatAtauResetAdmin` → isi `NAMA` → jalankan → PIN baru ada di Log eksekusi.
+- Jangan bagikan Google Sheet database ke karyawan.
 - Kalau dua orang mengubah angka yang sama, yang **paling akhir** yang dipakai.
 
 ## Resep

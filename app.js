@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '2.5.2';
+const APP_VERSION = '3.0.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -48,15 +48,26 @@ const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(
 /* ---------- data lokal ---------- */
 let S = null, M = null;
 const emptyState = () => ({ v: 2, name: 'KO PO THAI', start: today(), cfgStart: null, items: [], open: {}, menus: [], days: {}, alias: {} });
-const emptyMeta = () => ({ cursor: 0, pending: {}, ts: {}, user: '', pin: '', dev: uid('d'), lastSync: 0, err: '', log: [] });
+const emptyMeta = () => ({ cursor: 0, pending: {}, ts: {}, user: '', tok: '', me: null, dev: uid('d'), lastSync: 0, err: '', log: [], by: {} });
 function load() {
   try { S = JSON.parse(localStorage.getItem(KEY)) || emptyState(); } catch (e) { S = emptyState(); }
   try { M = Object.assign(emptyMeta(), JSON.parse(localStorage.getItem(META)) || {}); } catch (e) { M = emptyMeta(); }
   if (!S.alias) S.alias = {};
+  if (!M.by) M.by = {};
 }
-let saveTimer = null;
+/* ---------- akun & peran ----------
+   admin (Owner/Admin): semua menu · staff (Karyawan): hanya Catat hari ini & kemarin.
+   Aturan sebenarnya dijaga server; app hanya menyesuaikan tampilan. */
+const isStaff = () => !!(API && M.me && M.me.role === 'staff');
+const ROLE = { admin: 'Owner/Admin', staff: 'Karyawan' };
+function applyRole() { document.body.classList.toggle('staff', isStaff()); }
+// Hapus data tim di HP ini (dipakai saat ganti akun/peran, atau ada isian yang ditolak server).
+function resetData() { S = emptyState(); M.cursor = 0; M.ts = {}; M.log = []; M.by = {}; invalidate(); }
+const BY_KEEP = /^(mv|op|note|done|cek):/;
+let saveTimer = null, wiped = false;
 function save(now) {
   clearTimeout(saveTimer);
+  if (wiped) return; // sudah keluar: jangan tulis ulang data lama
   const doit = () => {
     try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(META, JSON.stringify(M)); }
     catch (e) { toast('Memori HP penuh, data gagal disimpan.'); console.error(e); }
@@ -65,7 +76,7 @@ function save(now) {
 }
 function dayRec(d, create) {
   let dy = S.days[d];
-  if (!dy && create) dy = S.days[d] = { mv: {}, op: {}, sales: {}, cek: '', note: '', snote: '' };
+  if (!dy && create) dy = S.days[d] = { mv: {}, op: {}, sales: {}, cek: '', note: '', snote: '', done: {} };
   return dy;
 }
 function fixStart() {
@@ -94,6 +105,7 @@ function applyOp(k, v) {
   else if (t === 'cek') dayRec(p[1], true).cek = v || '';
   else if (t === 'note') dayRec(p[1], true).note = v || '';
   else if (t === 'snote') dayRec(p[1], true).snote = v || '';
+  else if (t === 'done') { const dy = dayRec(p[1], true); dy.done = dy.done || {}; if (v) dy.done[p[2]] = v; else delete dy.done[p[2]]; }
   else if (t === 'alias') { const k = p.slice(1).join(':'); if (v) S.alias[k] = v; else delete S.alias[k]; }
   else if (t === 'cfg') { if (p[1] === 'name') S.name = v || 'KO PO THAI'; if (p[1] === 'start') S.cfgStart = v || null; }
 }
@@ -103,6 +115,7 @@ function setMany(list) {
     const v = v0 === undefined ? null : v0;
     M.ts[k] = t; applyOp(k, v);
     M.pending[k] = { k, v, t, by: M.user, d: M.dev };
+    if (BY_KEEP.test(k)) M.by[k] = [M.user, t];
   }
   fixStart(); invalidate(); save(); setNet(); scheduleSync(1500);
 }
@@ -118,21 +131,48 @@ async function api(body) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
+const WHY = { izin: 'tidak punya izin', tanggal: 'hanya boleh mengisi hari ini & kemarin', kunci: 'tanggal sudah dicek & dikunci owner', nilai: 'angka tidak valid' };
+// Panggilan server dengan token akun. Sesi tidak berlaku → kembali ke layar masuk.
+async function call(action, extra) {
+  const res = await api(Object.assign({ action, tok: M.tok }, extra || {}));
+  if (!res.ok && (res.err === 'auth' || res.err === 'pin')) sessionEnded();
+  return res;
+}
+function sessionEnded() {
+  if (!M.tok) return;
+  M.tok = ''; save(true);
+  showLogin('Sesi kamu sudah berakhir (PIN diganti atau akun dinonaktifkan). Masuk lagi dengan PIN terbaru.');
+}
+function setMe(me) {
+  const prev = M.me; M.me = me; M.user = me.name;
+  applyRole();
+  if (prev && prev.role !== me.role) { resetData(); if (isStaff() && !['input', 'more'].includes(cur.tab)) cur.tab = 'input'; return true; }
+  return false;
+}
 async function sync(opts = {}) {
-  if (syncing || !API || !M.pin) return false;
+  if (syncing || !API || !M.tok) return false;
   if (!navigator.onLine) { setNet(); return false; }
   syncing = true; setNet();
   let changed = false, ok = false;
   try {
     for (let guard = 0; guard < 30; guard++) {
       const ops = Object.values(M.pending);
-      const res = await api({ action: 'sync', pin: M.pin, since: M.cursor, ops });
+      const res = await api({ action: 'sync', tok: M.tok, since: M.cursor, ops });
       if (!res.ok) {
-        if (res.err === 'pin') { M.pin = ''; save(true); showLogin('Kode akses salah atau sudah diganti. Minta kode baru ke owner.'); }
+        if (res.err === 'auth' || res.err === 'pin') sessionEnded();
         throw new Error(res.err || 'gagal');
       }
       for (const o of ops) { const c = M.pending[o.k]; if (c && c.t === o.t) delete M.pending[o.k]; }
+      let redo = res.me ? setMe(res.me) : false;
+      if (res.rej && res.rej.length) {
+        // Isian ditolak server: data di HP dimuat ulang supaya sama persis dengan server.
+        const w = [...new Set(res.rej.map(r => WHY[r.why] || r.why))].join(', ');
+        toast(`${res.rej.length} isian ditolak: ${w}.`);
+        resetData(); redo = true;
+      }
+      if (redo) { changed = true; continue; }
       for (const o of res.ops) {
+        if (BY_KEEP.test(o.k)) M.by[o.k] = [o.by, o.t];
         M.log.push({ k: o.k, v: o.v, t: o.t, by: o.by });
         if ((M.ts[o.k] || 0) > o.t) continue;
         M.ts[o.k] = o.t; applyOp(o.k, o.v); changed = true;
@@ -163,6 +203,7 @@ function setNet() {
   else if (n) { cls = 'busy'; txt = `${n} belum terkirim`; }
   else txt = M.lastSync ? 'Tersinkron ' + ftime(M.lastSync) : 'Belum sinkron';
   p.className = 'netpill ' + cls; p.innerHTML = `<i></i>${txt}`;
+  if (cur && cur.tab === 'input' && isStaff()) renderStDone();
 }
 
 /* ---------- mesin hitung stok ----------
@@ -268,6 +309,7 @@ function dayIssues(d) {
 let cur = { tab: 'stok', date: today(), mode: 'mv', q: '', cat: 'all', filled: false, more: null, rep: null, repSec: 'ring' };
 let pendingRender = false;
 function setTab(t) {
+  if (isStaff() && !['input', 'more'].includes(t)) t = 'input';
   cur.tab = t; cur.q = ''; cur.cat = 'all'; if (t !== 'more') cur.more = null;
   $$('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   render(); window.scrollTo(0, 0);
@@ -275,7 +317,8 @@ function setTab(t) {
 function render() {
   pendingRender = false;
   $('#bizname').textContent = S.name || 'KO PO THAI';
-  ({ stok: vStok, input: vInput, jual: vJual, lap: vLap, more: vMore })[cur.tab]($('#view'));
+  if (isStaff() && !['input', 'more'].includes(cur.tab)) cur.tab = 'input';
+  ({ stok: vStok, input: isStaff() ? vInputStaff : vInput, jual: vJual, lap: vLap, more: vMore })[cur.tab]($('#view'));
 }
 function softRender() {
   const a = document.activeElement;
@@ -301,7 +344,7 @@ function filterItems(list) {
   const q = cur.q.trim().toUpperCase();
   return list.filter(it => (!q || it.name.toUpperCase().includes(q)) && (cur.cat === 'all' || cur.cat === 'tipis' || String(it.cat) === cur.cat));
 }
-const emptyData = () => `<div class="card empty"><b>Belum ada data.</b><br>${M.pin ? 'Menunggu data dari server… pastikan HP tersambung internet, lalu ketuk status sinkron di kanan atas.' : ''}</div>`;
+const emptyData = () => `<div class="card empty"><b>Belum ada data.</b><br>${M.tok ? 'Menunggu data dari server… pastikan HP tersambung internet, lalu ketuk status sinkron di kanan atas.' : ''}</div>`;
 
 /* ================= STOK ================= */
 function vStok(v) {
@@ -401,6 +444,8 @@ function vInput(v) {
   <div class="card" id="issues"></div>
   <h3>Status cek & catatan</h3>
   <div class="card">
+    ${doneLine(cur.date)}
+    <p class="small muted" style="margin:0 0 6px">Memberi status <b>Sesuai</b> atau <b>Janggal</b> mengunci tanggal ini: karyawan tidak bisa mengubah isiannya lagi.</p>
     <div class="seg" id="cekSeg" style="margin-top:0">${Object.entries(CEK).map(([k, n]) => `<button data-cek="${k}" class="${(dy.cek || '') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     <textarea class="f" id="dayNote" rows="4" placeholder="Catatan: event, barang rusak, salah tulis di buku, dll.">${esc(dy.note || '')}</textarea>
   </div>
@@ -409,6 +454,7 @@ function vInput(v) {
 }
 function renderInList() {
   const box = $('#inList'); if (!box) return;
+  if (isStaff()) return renderStaffList(box);
   const dy = dayRec(cur.date);
   let list = filterItems(activeItems());
   if (cur.filled) list = list.filter(it => dy && (cur.mode === 'mv' ? dy.mv[it.id] : dy.op[it.id] != null));
@@ -419,19 +465,32 @@ function renderInList() {
       const m = (dy && dy.mv[it.id]) || {};
       const f = (k, lb) => `<label class="${k}"><span>${lb}</span><input data-f="${k}" inputmode="decimal" enterkeyhint="next" value="${ival(m[k])}" placeholder="0"></label>`;
       const awFix = awalFixed(it.id, cur.date);
-      return `<div class="card it ${dy && dy.mv[it.id] ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small></div>
+      return `<div class="card it ${dy && dy.mv[it.id] ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${whoTag(cur.date, it.id)}</div>
         <div class="flow"><span class="sisa">Sisa <b class="${r.book < 0 ? 'neg' : ''}">${fmt(r.book)}</b></span></div></div>
         <div class="g5"><label class="aw ${awFix ? 'fix' : ''}"><span>Stok awal</span><input data-f="aw" inputmode="decimal" enterkeyhint="next" value="${String(rnd(r.open)).replace('.', ',')}"></label>${f('in', 'Masuk')}${f('use', 'Keluar')}${f('sp', 'Rusak')}${f('ev', 'Event')}</div></div>`;
     }
     const ph = dy && dy.op[it.id] != null ? dy.op[it.id] : '';
-    return `<div class="card it ${ph !== '' ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small></div></div>
+    return `<div class="card it ${ph !== '' ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${whoTag(cur.date, it.id, 'op')}</div></div>
       <div class="op"><div class="bx">Sisa buku<b>${fmt(r.book)}</b></div>
       <label><span class="lb">Hitung fisik</span><input data-f="ph" inputmode="decimal" enterkeyhint="next" value="${ph === '' ? '' : String(ph).replace('.', ',')}" placeholder="–"></label>
       <div class="bx right">Selisih<b class="sel ${r.adj > 0 ? 'pos' : r.adj < 0 ? 'neg' : ''}">${ph === '' ? '–' : fsign(r.adj)}</b></div></div></div>`;
   }).join('');
 }
+function whoFilled(d, id, only) {
+  let best = null;
+  const ks = only === 'op' ? [`op:${d}:${id}`] : ['in', 'use', 'ev', 'sp'].map(f => `mv:${d}:${id}:${f}`);
+  for (const k of ks) { const b = M.by[k]; if (b && (!best || b[1] > best[1])) best = b; }
+  return best;
+}
+const whoTag = (d, id, only) => { const b = API && whoFilled(d, id, only); return b ? `<em class="who">✎ ${esc(b[0])} ${ftime(b[1])}</em>` : ''; };
+function doneLine(d) {
+  const dy = dayRec(d); const ds = dy && dy.done ? Object.entries(dy.done) : [];
+  if (!ds.length) return '';
+  return `<div class="banner ok" style="margin:0 0 10px">✓ Laporan ditandai selesai oleh ${ds.map(([u, t]) => `<b>${esc((M.by[`done:${d}:${u}`] || [u])[0])}</b> ${ftime(t)}`).join(', ')}</div>`;
+}
 function updateCard(card) {
   const id = card.dataset.id; const r = R(id, cur.date); const dy = dayRec(cur.date);
+  if (card.classList.contains('st')) { card.classList.toggle('filled', !!(dy && (cur.mode === 'mv' ? dy.mv[id] : dy.op[id] != null))); return; }
   if (cur.mode === 'mv') {
     const b = card.querySelector('.sisa b'); b.textContent = fmt(r.book); b.classList.toggle('neg', r.book < 0);
     card.classList.toggle('filled', !!(dy && dy.mv[id]));
@@ -456,7 +515,7 @@ function onMvInput(inp) {
   else if (f === 'aw') setAwal(id, cur.date, inp.value);
   else set(`mv:${cur.date}:${id}:${f}`, num(inp.value));
   updateCard(card);
-  clearTimeout(issueTimer); issueTimer = setTimeout(renderIssues, 400);
+  clearTimeout(issueTimer); issueTimer = setTimeout(() => { renderIssues(); renderStDone(); }, 400);
 }
 
 /* ================= PENJUALAN ================= */
@@ -843,7 +902,7 @@ async function bukuImage(file) {
   } finally { URL.revokeObjectURL(url); }
 }
 function bukuStart() {
-  if (!API || !M.pin) { toast('Scan buku hanya bisa di mode tim (perlu server).'); return; }
+  if (!API || !M.tok) { toast('Scan buku hanya bisa di mode tim (perlu server).'); return; }
   BUKU = { date: cur.date, photos: [] }; bukuPick();
 }
 function bukuPick() {
@@ -866,7 +925,7 @@ async function bukuRun() {
   const t0 = Date.now(), tick = setInterval(() => { const e = $('#bkBar'); if (!e) return; const s = (Date.now() - t0) / 1000; e.style.width = Math.min(94, 6 + s * 1.2) + '%'; const st = $('#bkStat'); if (st && s > 4) st.textContent = 'AI sedang membaca tulisan…'; }, 500);
   try {
     const items = S.items.filter(i => i.active !== false).map(i => ({ id: i.id, name: i.name, unit: i.unit }));
-    const res = await api({ action: 'scanbuku', pin: M.pin, date: B0.date, images: B0.photos.map(p => p.b64), items });
+    const res = await call('scanbuku', { date: B0.date, images: B0.photos.map(p => p.b64), items });
     clearInterval(tick);
     if (!$('#sheet').classList.contains('on')) return;
     if (!res.ok) {
@@ -967,7 +1026,13 @@ function vLap(v) {
   if (!cur.rep) { const [a, b] = monthRange(0); cur.rep = { from: a, to: b, p: 'bulan' }; }
   const [a, b] = clampRange(cur.rep.from, cur.rep.to);
   const P = [['hari', 'Hari ini'], ['7', '7 hari'], ['bulan', 'Bulan ini'], ['lalu', 'Bulan lalu']];
-  const SEC = [['ring', 'Stok'], ['kontrol', 'Kontrol'], ['jual', 'Penjualan'], ['akt', 'Aktivitas']];
+  const SEC = [['ring', 'Stok'], ['kontrol', 'Kontrol'], ['jual', 'Penjualan'], ['akt', 'Aktivitas']].concat(API ? [['staf', 'Karyawan']] : []);
+  if (cur.repSec === 'staf') {
+    v.innerHTML = `<div class="pagehead"><div><p class="eyebrow">Ringkasan & kontrol</p><h2>Laporan</h2></div></div>
+    <div class="seg">${SEC.map(([k, n]) => `<button data-sec="${k}" class="${cur.repSec === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    ${dateBar()}<div id="repBody" style="margin-top:12px"></div><div style="height:16px"></div>`;
+    renderStaf($('#repBody')); return;
+  }
   v.innerHTML = `
   <div class="pagehead"><div><p class="eyebrow">Ringkasan & kontrol</p><h2>Laporan</h2></div></div>
   <div class="seg">${SEC.map(([k, n]) => `<button data-sec="${k}" class="${cur.repSec === k ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -995,6 +1060,7 @@ function describe(o) {
   if (t === 'cek') return `Status cek ${fshort(p[1])}: <b>${CEK[o.v || ''] || esc(o.v)}</b>`;
   if (t === 'note') return `Catatan ${fshort(p[1])} diubah`;
   if (t === 'snote') return `Catatan penjualan ${fshort(p[1])} diubah`;
+  if (t === 'done') return o.v ? `Menandai laporan ${fshort(p[1])} <b>selesai</b>` : `Membatalkan tanda selesai ${fshort(p[1])}`;
   if (t === 'item') return o.v ? `Barang <b>${esc(o.v.name)}</b> disimpan` : 'Barang dihapus';
   if (t === 'menu') return o.v ? `Menu <b>${esc(o.v.name)}</b> disimpan` : 'Menu dihapus';
   if (t === 'open') return `Stok awal <b>${iname(p[1])}</b> = ${fmt(o.v)}`;
@@ -1082,11 +1148,15 @@ const IC = {
   box: '<svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>',
   chef: '<svg viewBox="0 0 24 24"><path d="M6 14h12v6H6z"/><path d="M6 14a4 4 0 1 1 2-7.5A4 4 0 0 1 16 6.5 4 4 0 1 1 18 14"/></svg>',
   save: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg>',
+  users: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.7 3.1 2.4 3.5 5.2"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>',
   sync: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 13a8 8 0 0 0 14.6 4.5"/><path d="M5 3v4h4M19 21v-4h-4"/></svg>'
 };
 function vMore(v) {
   const m = cur.more;
+  if (m === 'pasang') return vPasang(v);
+  if (isStaff()) return vMoreStaff(v);
+  if (m === 'users') return vUsers(v);
   if (m === 'barang') return vBarang(v);
   if (m === 'resep') return vResep(v);
   if (m === 'backup') return vBackup(v);
@@ -1094,17 +1164,18 @@ function vMore(v) {
   const nav = (k, ic, t, s) => `<div class="nav-li" data-act="more" data-more="${k}"><div class="ic">${IC[ic]}</div><div class="grow"><b>${t}</b><small>${s}</small></div><span class="chev">›</span></div>`;
   const n = Object.keys(M.pending).length;
   v.innerHTML = `<div class="pagehead"><div><p class="eyebrow">Pengaturan</p><h2>Lainnya</h2></div></div>
-  <div class="card profile"><div class="av lg">${esc((M.user || '?').slice(0, 1).toUpperCase())}</div><div class="grow"><b>${esc(M.user || 'Belum masuk')}</b><small>${API ? (M.lastSync ? 'Sinkron terakhir ' + fwhen(M.lastSync) : 'Belum pernah sinkron') : 'Mode lokal (tanpa server)'}${n ? ` · ${n} perubahan menunggu` : ''}</small></div>
+  <div class="card profile"><div class="av lg">${esc((M.user || '?').slice(0, 1).toUpperCase())}</div><div class="grow"><b>${esc(M.user || 'Belum masuk')}</b><small>${M.me ? ROLE[M.me.role] + ' · ' : ''}${API ? (M.lastSync ? 'Sinkron terakhir ' + fwhen(M.lastSync) : 'Belum pernah sinkron') : 'Mode lokal (tanpa server)'}${n ? ` · ${n} perubahan menunggu` : ''}</small></div>
     <button class="btn sm" data-act="syncNow">${IC.sync}Sinkron</button></div>
   <div class="list" style="margin-top:12px">
     ${nav('barang', 'box', 'Daftar barang', `${activeItems().length} barang aktif · tambah, ubah, batas minimum`)}
     ${nav('resep', 'chef', 'Menu & resep', `${S.menus.filter(m => m.active !== false).length} menu · bahan per porsi`)}
+    ${API ? nav('users', 'users', 'Pengguna & akses', 'Akun karyawan, PIN pribadi, peran') : ''}
     ${nav('pasang', 'phone', 'Bagikan ke tim & pasang di HP', 'Link aplikasi, cara install')}
     ${nav('backup', 'save', 'Backup & impor', 'Simpan salinan data ke file')}
   </div>
   <h3>Akun di HP ini</h3>
   <div class="card stack">
-    <div class="row"><input class="f" id="userName" value="${esc(M.user)}" placeholder="Nama kamu"><button class="btn" data-act="saveUser">Ganti nama</button></div>
+    ${API ? '<button class="btn block" data-act="myPin">Ganti PIN saya</button>' : `<div class="row"><input class="f" id="userName" value="${esc(M.user)}" placeholder="Nama kamu"><button class="btn" data-act="saveUser">Ganti nama</button></div>`}
     <button class="btn ghost block" data-act="logout">Keluar dari HP ini</button>
   </div>
   <p class="foot">Versi ${APP_VERSION} · ${esc(S.name)}</p>`;
@@ -1151,7 +1222,7 @@ function vPasang(v) {
   v.innerHTML = `${backBtn()}<div class="pagehead"><h2>Bagikan & pasang</h2></div>
   <div class="card stack"><div class="eyebrow">Link aplikasi</div><div class="linkbox">${esc(link)}</div>
   <div class="row"><button class="btn grow" data-act="copyLink">Salin link</button><button class="btn pri grow" data-act="shareLink">Bagikan ke tim</button></div>
-  <p class="small muted" style="margin:0">Anggota tim membuka link ini, lalu masuk dengan nama mereka & kode akses tim.</p></div>
+  <p class="small muted" style="margin:0">Anggota tim membuka link ini, lalu masuk dengan nama & PIN pribadi masing-masing (dibuat owner/admin di <b>Pengguna & akses</b>).</p></div>
   ${standalone ? '<div class="banner ok">✓ Aplikasi sudah terpasang di perangkat ini.</div>' : ''}
   ${deferredPrompt ? '<button class="btn pri block" style="margin-top:12px" data-act="install">Pasang di perangkat ini</button>' : ''}
   <h3>Android (Chrome)</h3><div class="card small">Buka link di <b>Chrome</b> → menu <b>⋮</b> → <b>Instal aplikasi</b> / <b>Tambahkan ke layar utama</b>.</div>
@@ -1160,35 +1231,43 @@ function vPasang(v) {
   <h3>Tanpa internet</h3><div class="card small">Setelah dibuka sekali, aplikasi tetap bisa dipakai tanpa sinyal. Catatan disimpan di HP dan otomatis terkirim ke tim begitu ada internet (lihat status di kanan atas).</div><div style="height:16px"></div>`;
 }
 
-/* ---------- login ---------- */
+/* ---------- login (akun pribadi: nama + PIN) ---------- */
 function showLogin(msg) {
   const el = $('#login');
   el.innerHTML = `<div class="login-card">
     <svg class="logo lg" viewBox="0 0 966 547" role="img" aria-label="KO PO THAI"><use href="#kpt-logo"/></svg>
     <h1>Stok Dapur</h1>
-    <p class="muted">Masuk untuk melihat & mencatat stok bersama tim.</p>
+    <p class="muted">Masuk dengan nama & PIN pribadi kamu.</p>
     ${msg ? `<div class="banner red">${esc(msg)}</div>` : ''}
-    <label class="fl">Nama kamu</label><input class="f" id="lgName" value="${esc(M.user)}" placeholder="mis. Rommy" autocomplete="name">
-    <label class="fl">Kode akses tim</label><input class="f" id="lgPin" inputmode="numeric" placeholder="6 angka dari owner" autocomplete="off">
+    <label class="fl">Nama</label><input class="f" id="lgName" value="${esc(M.user)}" placeholder="mis. Rommy" autocomplete="username" autocapitalize="words">
+    <label class="fl">PIN pribadi</label><input class="f" id="lgPin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="6 angka" autocomplete="current-password">
     <button class="btn gold block" id="lgBtn" data-act="login">Masuk</button>
-    <p class="small muted" id="lgMsg"></p></div>`;
+    <p class="small muted" id="lgMsg"></p>
+    <p class="small muted">Belum punya PIN? Minta ke owner/admin. Jangan pinjamkan PIN: semua isian tercatat atas nama kamu.</p></div>`;
   el.classList.add('on');
 }
 async function doLogin() {
   const name = $('#lgName').value.trim(), pin = $('#lgPin').value.trim(), msg = $('#lgMsg'), btn = $('#lgBtn');
   if (!name) { msg.textContent = 'Isi nama kamu dulu.'; return; }
-  if (!pin) { msg.textContent = 'Isi kode akses tim.'; return; }
-  if (!navigator.onLine) { msg.textContent = 'Untuk masuk pertama kali, perangkat perlu internet.'; return; }
+  if (!pin) { msg.textContent = 'Isi PIN kamu.'; return; }
+  if (!navigator.onLine) { msg.textContent = 'Untuk masuk, perangkat perlu internet.'; return; }
   btn.disabled = true; btn.textContent = 'Memeriksa…';
+  const fail = t => { msg.textContent = t; btn.disabled = false; btn.textContent = 'Masuk'; };
   try {
-    const res = await api({ action: 'ping', pin });
-    if (!res.ok) { msg.textContent = 'Kode akses salah.'; btn.disabled = false; btn.textContent = 'Masuk'; return; }
-    M.user = name; M.pin = pin; save(true);
+    const res = await api({ action: 'login', name, pin });
+    if (!res.ok) {
+      return fail(res.err === 'wait' ? 'Terlalu banyak percobaan salah. Tunggu 15 menit, lalu coba lagi.'
+        : res.err === 'login' ? 'Nama atau PIN salah.' + (res.left != null && res.left <= 2 ? ` Sisa ${res.left} kali percobaan.` : '')
+        : res.err === 'pin' ? 'Server belum diperbarui ke sistem akun pribadi. Hubungi admin.' : 'Gagal masuk. Coba lagi.');
+    }
+    // Akun lain dari sebelumnya → data di HP ini dihapus dulu (karyawan tidak boleh mewarisi data owner).
+    if (!M.me || M.me.id !== res.me.id) { if (M.me) M.pending = {}; resetData(); }
+    delete M.pin; M.tok = res.tok; M.me = res.me; M.user = res.me.name; save(true); applyRole();
     btn.textContent = 'Mengunduh data…';
     const total = res.rev;
     await sync({ progress: c => { msg.textContent = `Mengunduh data… ${Math.min(100, Math.round(c / Math.max(1, total) * 100))}%`; } });
-    $('#login').classList.remove('on'); render(); toast(`Selamat datang, ${name}`);
-  } catch (e) { msg.textContent = 'Gagal terhubung. Coba lagi.'; btn.disabled = false; btn.textContent = 'Masuk'; }
+    $('#login').classList.remove('on'); setTab(isStaff() ? 'input' : cur.tab); toast(`Selamat datang, ${res.me.name}`);
+  } catch (e) { fail('Gagal terhubung. Coba lagi.'); }
 }
 
 /* ---------- backup / impor ---------- */
@@ -1224,6 +1303,297 @@ function doRestore(file) {
   fr.readAsText(file);
 }
 
+/* ================= KARYAWAN: CATAT CEPAT =================
+   Hanya hari ini & kemarin. Tidak menampilkan stok buku / sisa supaya hitung fisik jujur
+   (dibandingkan otomatis di monitoring owner). */
+function vInputStaff(v) {
+  const t = today(), y = addDays(t, -1);
+  if (cur.date !== t && cur.date !== y) cur.date = t;
+  if (!S.items.length) { v.innerHTML = `<div class="pagehead"><h2>Catat</h2></div>${emptyData()}`; return; }
+  const d = cur.date, dy = dayRec(d) || { cek: '', note: '' }, locked = !!dy.cek;
+  v.innerHTML = `
+  <div class="pagehead"><div><p class="eyebrow">Laporan dapur</p><h2>Halo, ${esc(M.user)}</h2></div></div>
+  <div class="seg st-day">${[[t, 'Hari ini'], [y, 'Kemarin']].map(([x, n]) => `<button data-sday="${x}" class="${d === x ? 'on' : ''}">${n}<small>${fdate(x)}</small></button>`).join('')}</div>
+  ${locked ? `<div class="banner red" style="margin-top:0">🔒 Tanggal ini sudah dicek owner (${esc(CEK[dy.cek] || dy.cek)}). Isian tidak bisa diubah lagi.</div>` : ''}
+  <div class="seg"><button data-mode="mv" class="${cur.mode === 'mv' ? 'on' : ''}">Masuk & Keluar</button><button data-mode="op" class="${cur.mode === 'op' ? 'on' : ''}">Hitung Sisa</button></div>
+  <p class="hint">${cur.mode === 'mv' ? 'Isi jumlah barang yang <b>masuk</b>, <b>keluar</b> (dipakai), <b>rusak</b>, atau untuk <b>event</b>. Langsung tersimpan & terkirim.' : 'Hitung sisa barang di akhir hari, lalu isi angkanya. Kosongkan kalau tidak dihitung.'}</p>
+  ${searchBox('Cari barang…')}
+  ${catChips(`<button class="chip ${cur.filled ? 'on' : ''}" data-act="filled">Yang terisi</button>`)}
+  <div class="stack" id="inList"></div>
+  <h3>Catatan untuk owner</h3>
+  <div class="card"><textarea class="f" id="dayNote" rows="3" ${locked ? 'disabled' : ''} placeholder="mis. barang rusak, ada event, barang datang telat…">${esc(dy.note || '')}</textarea></div>
+  <div class="card st-done" id="stDone" style="margin-top:12px"></div>
+  <div style="height:16px"></div>`;
+  renderInList(); renderStDone();
+}
+function renderStaffList(box) {
+  const d = cur.date, dy = dayRec(d), dis = dy && dy.cek ? 'disabled' : '';
+  let list = filterItems(activeItems());
+  if (cur.filled) list = list.filter(it => dy && (cur.mode === 'mv' ? dy.mv[it.id] : dy.op[it.id] != null));
+  if (!list.length) { box.innerHTML = '<div class="card empty">Tidak ada barang.</div>'; return; }
+  box.innerHTML = list.map(it => {
+    const by = whoFilled(d, it.id, cur.mode === 'op' ? 'op' : '');
+    const other = by && by[0] !== M.user ? `<em class="who">✎ ${esc(by[0])}</em>` : '';
+    if (cur.mode === 'mv') {
+      const m = (dy && dy.mv[it.id]) || {};
+      const f = (k, lb) => `<label class="${k}"><span>${lb}</span><input data-f="${k}" inputmode="decimal" enterkeyhint="next" value="${ival(m[k])}" placeholder="0" ${dis}></label>`;
+      return `<div class="card it st ${dy && dy.mv[it.id] ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${other}</div></div>
+        <div class="g5 g4s">${f('in', 'Masuk')}${f('use', 'Keluar')}${f('sp', 'Rusak')}${f('ev', 'Event')}</div></div>`;
+    }
+    const ph = dy && dy.op[it.id] != null ? dy.op[it.id] : '';
+    return `<div class="card it st st-op ${ph !== '' ? 'filled' : ''}" data-id="${it.id}"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${other}</div>
+      <label class="st-ph"><span>Sisa</span><input data-f="ph" inputmode="decimal" enterkeyhint="next" value="${ph === '' ? '' : String(ph).replace('.', ',')}" placeholder="–" ${dis}></label></div>`;
+  }).join('');
+}
+function renderStDone() {
+  const box = $('#stDone'); if (!box || !M.me || !isStaff()) return;
+  const d = cur.date, dy = dayRec(d), locked = !!(dy && dy.cek);
+  const mv = new Set(), op = new Set();
+  for (const [k, b] of Object.entries(M.by)) {
+    if (b[0] !== M.user) continue;
+    const p = k.split(':'); if (p[1] !== d || !dy) continue;
+    if (p[0] === 'mv' && dy.mv[p[2]]) mv.add(p[2]); else if (p[0] === 'op' && dy.op[p[2]] != null) op.add(p[2]);
+  }
+  const done = dy && dy.done && dy.done[M.me.id], n = Object.keys(M.pending).length;
+  box.innerHTML = `<b>Isian kamu · ${fdate(d)}</b><div class="small muted">${mv.size} barang masuk/keluar · ${op.size} hitung sisa</div>
+  <div class="small ${n ? 'goldc' : 'okc'}" style="margin:8px 0">${n ? `⏳ ${n} isian menunggu internet. Jangan keluar dari aplikasi dulu.` : '✓ Semua isian sudah terkirim ke server.'}</div>
+  ${done ? `<div class="banner ok" style="margin:0">✓ Ditandai selesai jam ${ftime(done)}. Masih bisa diubah sampai dicek owner.</div>` : locked ? '' : '<button class="btn gold block" data-act="stDone">Selesai — laporan sudah lengkap</button>'}`;
+}
+function vMoreStaff(v) {
+  const n = Object.keys(M.pending).length;
+  v.innerHTML = `<div class="pagehead"><div><p class="eyebrow">Akun</p><h2>Lainnya</h2></div></div>
+  <div class="card profile"><div class="av lg">${esc((M.user || '?').slice(0, 1).toUpperCase())}</div><div class="grow"><b>${esc(M.user)}</b><small>Karyawan · ${M.lastSync ? 'sinkron ' + fwhen(M.lastSync) : 'belum sinkron'}${n ? ` · ${n} menunggu` : ''}</small></div>
+    <button class="btn sm" data-act="syncNow">${IC.sync}Sinkron</button></div>
+  <div class="list" style="margin-top:12px"><div class="nav-li" data-act="more" data-more="pasang"><div class="ic">${IC.phone}</div><div class="grow"><b>Pasang di HP</b><small>Cara install aplikasi</small></div><span class="chev">›</span></div></div>
+  <h3>Akun</h3>
+  <div class="card stack"><button class="btn block" data-act="myPin">Ganti PIN saya</button><button class="btn ghost block" data-act="logout">Keluar / ganti orang</button></div>
+  <p class="hint">Kamu masuk sebagai <b>Karyawan</b>: bisa mengisi Catat untuk hari ini & kemarin. Tanggal yang sudah dicek owner terkunci. Semua isian tercatat atas nama kamu, jadi selalu keluar kalau HP dipakai bergantian.</p>
+  <p class="foot">Versi ${APP_VERSION} · ${esc(S.name)}</p>`;
+}
+
+/* ================= PIN SAYA ================= */
+function myPinSheet() {
+  openSheet('Ganti PIN saya', `<div class="stack">
+    <div><label class="fl">PIN lama</label><input class="f" id="pOld" type="password" inputmode="numeric" maxlength="8" autocomplete="current-password"></div>
+    <div><label class="fl">PIN baru (6 angka)</label><input class="f" id="pNew" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
+    <div><label class="fl">Ulangi PIN baru</label><input class="f" id="pNew2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>
+    <p class="small muted" id="pMsg" style="margin:0"></p>
+    <button class="btn pri block" data-act="savePin">Simpan PIN baru</button></div>`);
+}
+async function savePin() {
+  const o = $('#pOld').value.trim(), a = $('#pNew').value.trim(), b = $('#pNew2').value.trim(), msg = $('#pMsg');
+  if (!/^\d{6}$/.test(a)) { msg.textContent = 'PIN baru harus 6 angka.'; return; }
+  if (a !== b) { msg.textContent = 'Ulangan PIN baru tidak sama.'; return; }
+  if (/^(\d)\1{5}$/.test(a) || '0123456789'.includes(a) || '9876543210'.includes(a)) { msg.textContent = 'PIN terlalu mudah ditebak. Pilih angka lain.'; return; }
+  if (!navigator.onLine) { msg.textContent = 'Ganti PIN perlu internet.'; return; }
+  msg.textContent = 'Menyimpan…';
+  try {
+    const res = await call('mypin', { old: o, pin: a });
+    if (!res.ok) { msg.textContent = res.err === 'login' ? 'PIN lama salah.' : 'Gagal menyimpan. Coba lagi.'; return; }
+    M.tok = res.tok; save(true); closeSheet(); toast('PIN sudah diganti.');
+  } catch (e) { msg.textContent = 'Gagal terhubung. Coba lagi.'; }
+}
+
+/* ================= PENGGUNA & AKSES (admin) ================= */
+let USERS = null;
+const UERR = { dupe: 'Nama sudah dipakai orang lain.', nama: 'Isi nama dulu.', lastadmin: 'Harus ada minimal 1 Owner/Admin yang aktif.', nf: 'Akun tidak ditemukan.', role: 'Hanya Owner/Admin yang boleh.', net: 'tidak ada koneksi' };
+const fago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'baru saja' : m < 60 ? m + ' menit lalu' : Math.round(m / 60) + ' jam lalu'; };
+async function loadUsers() {
+  if (USERS && USERS.loading) return;
+  const prev = USERS ? USERS.list : [];
+  USERS = { list: prev, loading: true };
+  try { const res = await call('users'); USERS = res.ok ? { list: res.users, at: Date.now() } : { list: prev, err: res.err }; }
+  catch (e) { USERS = { list: prev, err: 'net' }; }
+  if (cur.tab === 'more' && cur.more === 'users') { if ($('#sheet').classList.contains('on')) pendingRender = true; else render(); }
+}
+function vUsers(v) {
+  if (!USERS) loadUsers();
+  const L = USERS ? USERS.list : [];
+  const row = u => `<div class="li" data-act="uEdit" data-id="${u.id}"><div class="av">${esc(u.name.slice(0, 1).toUpperCase())}</div><div class="grow"><div class="nm" style="${u.active ? '' : 'opacity:.45'}">${esc(u.name)}${M.me && u.id === M.me.id ? ' <small class="muted">(kamu)</small>' : ''}</div><div class="meta">${u.active ? (u.seen ? 'Aktif ' + fago(u.seen) : 'Tidak aktif dalam 6 jam terakhir') : 'Nonaktif · tidak bisa masuk'}</div></div><span class="badge ${u.role === 'admin' ? 'b-gold' : 'b-grey'}">${ROLE[u.role]}</span><span class="chev">›</span></div>`;
+  const ad = L.filter(u => u.role === 'admin'), st = L.filter(u => u.role !== 'admin');
+  v.innerHTML = `${backBtn()}<div class="pagehead"><h2>Pengguna & akses</h2></div>
+  <button class="btn pri block" data-act="uNew">+ Tambah orang</button>
+  ${USERS && USERS.err ? `<div class="banner red">Gagal memuat daftar (${esc(UERR[USERS.err] || USERS.err)}). <button class="btn sm" data-act="uReload">Coba lagi</button></div>` : ''}
+  ${(!USERS || USERS.loading) && !L.length ? '<div class="card empty" style="margin-top:12px">Memuat…</div>' : ''}
+  ${st.length ? `<h3>Karyawan</h3><div class="list">${st.map(row).join('')}</div>` : ''}
+  ${ad.length ? `<h3>Owner / Admin</h3><div class="list">${ad.map(row).join('')}</div>` : ''}
+  <h3>Hak akses</h3>
+  <div class="card small stack">
+    <div><b>Karyawan</b>: hanya menu <b>Catat</b> (masuk, keluar, rusak, event, hitung sisa, catatan) untuk <b>hari ini & kemarin</b>. Tidak melihat penjualan, resep, maupun stok buku. Begitu tanggal diberi status cek (Sesuai/Janggal), isiannya terkunci.</div>
+    <div><b>Owner/Admin</b>: semua menu, termasuk penjualan, resep, laporan, monitoring karyawan, dan kelola akun.</div>
+    <div class="muted">Aturan ini dijaga server, jadi tidak bisa diakali dari HP. Setiap isian tercatat atas nama akun pengisinya. Percobaan mengubah yang tidak diizinkan masuk tab DITOLAK di Google Sheet.</div>
+  </div><div style="height:16px"></div>`;
+}
+function userSheet(u) {
+  const isNew = !u, self = !!(u && M.me && u.id === M.me.id), role = u ? u.role : 'staff';
+  openSheet(isNew ? 'Tambah orang' : u.name, `<div id="uForm" data-id="${u ? u.id : ''}" class="stack">
+    <div><label class="fl">Nama (dipakai untuk masuk)</label><input class="f" name="name" value="${esc(u ? u.name : '')}" placeholder="mis. Andi" autocapitalize="words"></div>
+    ${self ? '' : `<div><label class="fl">Peran</label><div class="seg" id="uRole" style="margin:0"><button data-urole="staff" class="${role === 'staff' ? 'on' : ''}">Karyawan</button><button data-urole="admin" class="${role === 'admin' ? 'on' : ''}">Owner/Admin</button></div></div>`}
+    <p class="small muted" id="uMsg" style="margin:0"></p>
+    <button class="btn pri block" data-act="uSave">${isNew ? 'Buat akun & PIN' : 'Simpan'}</button>
+    ${isNew || self ? '' : `<button class="btn block" data-act="uPin" data-id="${u.id}">Buat PIN baru</button>
+    <button class="btn ${u.active ? 'danger' : ''} block" data-act="uActive" data-id="${u.id}">${u.active ? 'Nonaktifkan akun' : 'Aktifkan lagi'}</button>`}
+    ${self ? '<p class="small muted" style="margin:0">Untuk mengganti PIN kamu sendiri, pakai <b>Ganti PIN saya</b> di menu Lainnya.</p>' : ''}
+  </div>`);
+}
+async function saveUser() {
+  const f = $('#uForm'), id = f.dataset.id, name = f.querySelector('[name=name]').value.trim(), msg = $('#uMsg');
+  const rb = $('#uRole .on'), role = rb ? rb.dataset.urole : undefined;
+  if (!name) { msg.textContent = UERR.nama; return; }
+  msg.textContent = 'Menyimpan…';
+  try {
+    const res = id ? await call('userupd', { id, name, role }) : await call('useradd', { name, role });
+    if (!res.ok) { msg.textContent = UERR[res.err] || 'Gagal: ' + res.err; return; }
+    if (M.me && res.user.id === M.me.id) { M.me.name = res.user.name; M.user = res.user.name; save(true); }
+    USERS = null; loadUsers();
+    if (res.pin) pinShow(res.user.name, res.pin); else { closeSheet(); toast('Tersimpan'); }
+  } catch (e) { msg.textContent = 'Gagal terhubung. Coba lagi.'; }
+}
+function pinShow(name, pin) {
+  openSheet('PIN untuk ' + name, `<div class="stack"><div class="pinbig">${esc(pin)}</div>
+  <p class="small" style="margin:0">Berikan PIN ini langsung ke <b>${esc(name)}</b>. Setelah ditutup, PIN <b>tidak bisa dilihat lagi</b> (tapi bisa dibuatkan PIN baru). ${esc(name)} bisa mengganti PIN sendiri di menu Lainnya.</p>
+  <button class="btn block" data-act="copyPin" data-name="${esc(name)}" data-pin="${esc(pin)}">Kirim / salin info masuk</button>
+  <button class="btn pri block" data-act="close">Selesai</button></div>`);
+}
+async function resetUserPin(id) {
+  const u = (USERS && USERS.list || []).find(x => x.id === id); if (!u) return;
+  if (!confirm(`Buat PIN baru untuk ${u.name}? PIN lama langsung tidak berlaku dan ${u.name} keluar dari semua HP.`)) return;
+  try {
+    const res = await call('userpin', { id });
+    if (!res.ok) { toast(UERR[res.err] || 'Gagal'); return; }
+    pinShow(u.name, res.pin);
+  } catch (e) { toast('Gagal terhubung'); }
+}
+async function toggleUser(id) {
+  const u = (USERS && USERS.list || []).find(x => x.id === id); if (!u) return;
+  const act = !u.active;
+  if (!act && !confirm(`Nonaktifkan ${u.name}? ${u.name} langsung keluar dari semua HP dan tidak bisa masuk lagi. Isian lamanya tetap tersimpan.`)) return;
+  try {
+    const res = await call('userupd', { id, active: act });
+    if (!res.ok) { toast(UERR[res.err] || 'Gagal'); return; }
+    USERS = null; closeSheet(); toast(act ? 'Akun diaktifkan lagi' : 'Akun dinonaktifkan'); render();
+  } catch (e) { toast('Gagal terhubung'); }
+}
+
+/* ================= MONITORING KARYAWAN (Laporan → Karyawan) =================
+   Data pengisian diambil langsung dari server (nama pengisi diisi server, tidak bisa dipalsukan). */
+let AUD = null;
+async function loadAudit(from, to) {
+  AUD = { from, to, loading: true };
+  try {
+    const res = await call('audit', { from, to });
+    AUD = res.ok ? { from, to, rows: res.rows, rej: res.rej, users: res.users, at: Date.now() } : { from, to, err: res.err };
+  } catch (e) { AUD = { from, to, err: 'net' }; }
+  if (cur.tab === 'lap' && cur.repSec === 'staf') softRender();
+}
+const jparse = x => { try { return JSON.parse(x); } catch (e) { return x; } };
+const fval = v => v == null || v === '' ? 'kosong' : typeof v === 'number' ? fmt(v) : `“${esc(String(v).slice(0, 40))}”`;
+function auditDay(day, A) {
+  const users = A.users || [];
+  const pk = r => r.u || (users.find(u => u.name === r.by) || {}).id || 'n:' + r.by;
+  const P = {};
+  const person = r => {
+    const k = pk(r);
+    if (!P[k]) { const u = users.find(x => x.id === k); P[k] = { k, name: u ? u.name : r.by, role: u ? u.role : '', n: 0, mv: new Set(), op: new Set(), first: 0, last: 0, edits: [], late: 0, rej: [], done: 0, rec: { ok: 0, tot: 0, bad: [] }, ph: { ok: 0, tot: 0, bad: [] } }; }
+    return P[k];
+  };
+  const rows = A.rows.filter(r => r.k.split(':')[1] === day).sort((a, b) => a.at - b.at || a.t - b.t);
+  const lastW = {};
+  for (const r of rows) {
+    const p = person(r), q = r.k.split(':'), t = q[0], prev = lastW[r.k];
+    lastW[r.k] = { p, v: r.v, at: r.at };
+    if (t === 'done') { if (r.v) p.done = r.at; continue; }
+    if (t === 'cek' || t === 'sale' || t === 'snote') continue;
+    p.n++; if (!p.first) p.first = r.at; p.last = r.at;
+    if (t === 'mv') p.mv.add(q[2]); else if (t === 'op') p.op.add(q[2]);
+    // "Diubah" = nilai berbeda dari isian sebelumnya, oleh orang lain atau lebih dari 5 menit kemudian
+    // (mengetik angka pelan-pelan tidak dihitung).
+    if (prev && JSON.stringify(prev.v ?? null) !== JSON.stringify(r.v ?? null) && (prev.p !== p || r.at - prev.at > 300000))
+      p.edits.push({ r, from: prev.v, by0: prev.p.name, other: prev.p !== p });
+    if (iso(new Date(r.at)) > day) p.late++;
+  }
+  (A.rej || []).forEach(r => { if (iso(new Date(r.at)) === day) person(r).rej.push(r); }); // menurut hari percobaan
+  const sold = salesTotal(day) > 0, missing = [];
+  if (sold) {
+    const nd = need(day);
+    for (const id of Object.keys(nd)) {
+      if (!itemById(id) || !(nd[id] > 0)) continue;
+      const w = lastW[`mv:${day}:${id}:use`];
+      if (!w) { missing.push(id); continue; }
+      const u = R(id, day).use, sel = rnd(nd[id] - u);
+      w.p.rec.tot++;
+      if (Math.abs(sel) < 0.01) w.p.rec.ok++; else w.p.rec.bad.push({ id, n: nd[id], u, sel });
+    }
+  }
+  for (const [k, w] of Object.entries(lastW)) {
+    const q = k.split(':');
+    if (q[0] !== 'op' || w.v == null || !itemById(q[2])) continue;
+    const r = R(q[2], day);
+    w.p.ph.tot++;
+    if (Math.abs(r.adj) < 0.01) w.p.ph.ok++; else w.p.ph.bad.push({ id: q[2], ph: r.close, book: r.book, adj: r.adj });
+  }
+  const people = Object.values(P).filter(p => p.n || p.rej.length || p.done)
+    .sort((a, b) => (a.role === 'staff' ? 0 : 1) - (b.role === 'staff' ? 0 : 1) || b.n - a.n);
+  return { people, missing, sold, rows };
+}
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const scoreBadge = (o, label) => !o.tot ? `<span class="badge b-grey">${label} –</span>`
+  : `<span class="badge ${pct(o.ok, o.tot) >= 90 ? 'b-ok' : pct(o.ok, o.tot) >= 70 ? 'b-gold' : 'b-red'}">${label} ${o.ok}/${o.tot}</span>`;
+function personCard(p) {
+  const iname = id => esc((itemById(id) || {}).name || id);
+  const det = [];
+  p.rec.bad.forEach(b => det.push(`<div class="issue"><span class="badge ${b.sel < 0 ? 'b-red' : 'b-gold'}">${b.sel < 0 ? '!' : '?'}</span><div><b>${iname(b.id)}</b> — keluar ${fmt(b.u)}, seharusnya ${fmt(b.n)} → ${b.sel < 0 ? 'Boros' : 'Kelebihan'} ${fsign(b.sel)}</div></div>`));
+  p.ph.bad.forEach(b => det.push(`<div class="issue"><span class="badge b-blue">i</span><div><b>${iname(b.id)}</b> — sisa dihitung ${fmt(b.ph)}, sisa di buku ${fmt(b.book)} → selisih ${fsign(b.adj)}</div></div>`));
+  p.edits.forEach(e => det.push(`<div class="issue"><span class="badge b-gold">✎</span><div>${ftime(e.r.at)} mengubah ${describe({ k: e.r.k, v: e.r.v })} <span class="muted">(sebelumnya ${fval(e.from)}${e.other ? ' oleh ' + esc(e.by0) : ''})</span></div></div>`));
+  p.rej.forEach(r => det.push(`<div class="issue"><span class="badge b-red">✕</span><div>${ftime(r.at)} <b>ditolak</b>: ${describe({ k: r.k, v: jparse(r.v) })} — ${WHY[r.why] || esc(r.why)}</div></div>`));
+  const others = p.edits.filter(e => e.other).length;
+  const span = p.first ? ftime(p.first) + (ftime(p.last) !== ftime(p.first) ? '–' + ftime(p.last) : '') : '';
+  return `<div class="card staf-card">
+    <div class="profile"><div class="av">${esc(p.name.slice(0, 1).toUpperCase())}</div><div class="grow"><b>${esc(p.name)}</b><small>${ROLE[p.role] || 'Akun lama'}${span ? ' · isi ' + span : ''} · ${p.done ? 'selesai ' + ftime(p.done) : 'belum tandai selesai'}</small></div></div>
+    <div class="bdg">
+      <span class="badge b-grey">${p.mv.size} barang</span><span class="badge b-grey">${p.op.size} hitung sisa</span>
+      ${scoreBadge(p.rec, 'Cocok resep')}${scoreBadge(p.ph, 'Fisik pas')}
+      ${p.edits.length ? `<span class="badge b-gold">${p.edits.length} diubah${others ? ` (${others} milik orang lain)` : ''}</span>` : ''}
+      ${p.late ? `<span class="badge b-grey">${p.late} diisi besoknya</span>` : ''}
+      ${p.rej.length ? `<span class="badge b-red">${p.rej.length} ditolak</span>` : ''}
+    </div>
+    ${det.length ? `<details class="det"><summary>Lihat detail (${det.length})</summary>${det.join('')}</details>` : '<div class="small okc" style="margin-top:8px">✓ Tidak ada yang janggal.</div>'}
+  </div>`;
+}
+function renderStaf(box) {
+  const d = cur.date, from = addDays(d, -6);
+  if (!AUD || AUD.from !== from || AUD.to !== d) {
+    if (!navigator.onLine) { box.innerHTML = '<div class="card empty">Monitoring karyawan perlu internet.</div>'; return; }
+    loadAudit(from, d);
+  }
+  if (AUD.loading) { box.innerHTML = '<div class="card empty">Memuat data pengisian dari server…</div>'; return; }
+  if (AUD.err) { box.innerHTML = `<div class="banner red">Gagal memuat (${esc(UERR[AUD.err] || AUD.err)}). <button class="btn sm" data-act="audReload">Coba lagi</button></div>`; return; }
+  const days = []; for (let x = from; x <= d; x = addDays(x, 1)) days.push(x);
+  const per = days.map(x => auditDay(x, AUD)), D = per[per.length - 1];
+  const agg = {};
+  per.forEach(r => r.people.forEach(p => {
+    const a = agg[p.k] || (agg[p.k] = { name: p.name, role: p.role, days: 0, n: 0, ed: 0, rej: 0, ro: 0, rt: 0, po: 0, pt: 0, done: 0 });
+    if (p.n) a.days++; a.n += p.n; a.ed += p.edits.length; a.rej += p.rej.length;
+    a.ro += p.rec.ok; a.rt += p.rec.tot; a.po += p.ph.ok; a.pt += p.ph.tot; if (p.done) a.done++;
+  }));
+  const A = Object.values(agg).sort((a, b) => (a.role === 'staff' ? 0 : 1) - (b.role === 'staff' ? 0 : 1) || b.n - a.n);
+  const cell = (o, t) => t ? `<b class="${pct(o, t) >= 90 ? 'okc' : pct(o, t) >= 70 ? 'goldc' : 'neg'}">${pct(o, t)}%</b> <small class="muted">${o}/${t}</small>` : '–';
+  const cek = (dayRec(d) || {}).cek;
+  box.innerHTML = `
+  <p class="hint" style="margin-top:0">Siapa yang mengisi Catat, kapan, dan apakah isiannya benar. <b>Cocok resep</b>: keluar yang dicatat sama dengan hitungan penjualan × resep. <b>Fisik pas</b>: hitung sisa sama dengan sisa di buku. Nama pengisi dicatat server dari akun yang masuk.</p>
+  ${D.sold ? '' : '<div class="banner" style="margin-top:0">Penjualan tanggal ini belum diisi, jadi kecocokan dengan resep belum bisa dihitung.</div>'}
+  ${cek ? `<div class="banner ok">🔒 Sudah dicek (${esc(CEK[cek] || cek)}): isian karyawan terkunci.</div>` : `<div class="banner">Belum dicek. Beri status di menu Catat untuk mengunci isian karyawan. <button class="btn sm" data-act="go" data-to="input">Buka Catat</button></div>`}
+  <div class="stack" style="margin-top:12px">${D.people.length ? D.people.map(personCard).join('') : '<div class="card empty">Belum ada yang mengisi Catat untuk tanggal ini.</div>'}</div>
+  ${D.missing.length ? `<div class="card" style="margin-top:12px"><b>Terjual tapi keluarnya belum dicatat siapa pun</b><div class="small muted" style="margin-top:4px">${D.missing.map(id => esc(itemById(id).name)).join(', ')}</div></div>` : ''}
+  <h3>Ringkasan 7 hari · ${fshort(from)} – ${fshort(d)}</h3>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th>Nama</th><th>Hari isi</th><th>Selesai</th><th>Isian</th><th>Diubah</th><th>Ditolak</th><th>Cocok resep</th><th>Fisik pas</th></tr></thead><tbody>
+  ${A.map(a => `<tr><td>${esc(a.name)}${a.role === 'staff' ? '' : ' <small class="muted">admin</small>'}</td><td>${a.days}/7</td><td>${a.done}</td><td>${a.n}</td><td>${a.ed}</td><td class="${a.rej ? 'neg' : ''}">${a.rej}</td><td>${cell(a.ro, a.rt)}</td><td>${cell(a.po, a.pt)}</td></tr>`).join('') || '<tr><td colspan="8" class="muted">Belum ada data</td></tr>'}
+  </tbody></table></div>
+  <h3>Riwayat isian ${fshort(d)}</h3>
+  <details class="card det"><summary>${D.rows.length} isian · ketuk untuk lihat</summary>${D.rows.slice().reverse().map(r => `<div class="issue"><span class="small muted" style="min-width:38px">${ftime(r.at)}</span><div><b>${esc(r.by)}</b> · ${describe(r)}</div></div>`).join('')}</details>
+  <p class="small muted">Diambil dari server ${fwhen(AUD.at)} · <button class="btn sm" data-act="audReload">Muat ulang</button></p>`;
+}
+
 /* ---------- event ---------- */
 document.addEventListener('click', async e => {
   const tb = e.target.closest('.tabs button'); if (tb) { setTab(tb.dataset.tab); return; }
@@ -1232,6 +1602,8 @@ document.addEventListener('click', async e => {
   const chip = e.target.closest('[data-cat]'); if (chip) { cur.cat = chip.dataset.cat; render(); return; }
   const scm = e.target.closest('[data-scm]'); if (scm) { SCAN.mode = scm.dataset.scm; $$('#scMode button').forEach(b => b.classList.toggle('on', b === scm)); return; }
   const md = e.target.closest('[data-mode]'); if (md) { cur.mode = md.dataset.mode; cur.filled = false; render(); return; }
+  const sd = e.target.closest('[data-sday]'); if (sd) { cur.date = sd.dataset.sday; invalidate(); render(); return; }
+  const ur = e.target.closest('[data-urole]'); if (ur) { $$('#uRole button').forEach(b => b.classList.toggle('on', b === ur)); return; }
   const ck = e.target.closest('[data-cek]'); if (ck) { set(`cek:${cur.date}`, ck.dataset.cek); $$('#cekSeg button').forEach(b => b.classList.toggle('on', b === ck)); return; }
   const pr = e.target.closest('[data-preset]'); if (pr) {
     const p = pr.dataset.preset; let a, b;
@@ -1299,11 +1671,32 @@ document.addEventListener('click', async e => {
     case 'syncNow': { const ok = await sync(); toast(ok ? 'Data sudah terbaru' : navigator.onLine ? 'Gagal sinkron' : 'Tidak ada internet'); render(); break; }
     case 'saveUser': { const n = $('#userName').value.trim(); if (n) { M.user = n; save(true); toast('Nama disimpan'); render(); } break; }
     case 'logout': {
+      if (Object.keys(M.pending).length && navigator.onLine) await sync();
       const n = Object.keys(M.pending).length;
-      if (n && !confirm(`Masih ada ${n} perubahan yang belum terkirim dan akan hilang. Tetap keluar?`)) break;
-      if (!n && !confirm('Keluar dari perangkat ini? Data tim tetap aman di server.')) break;
-      localStorage.removeItem(KEY); localStorage.removeItem(META); location.reload(); break;
+      if (n && !confirm(`Masih ada ${n} isian yang belum terkirim (perlu internet). Kalau keluar sekarang, isian itu HILANG. Tetap keluar?`)) break;
+      if (!n && !confirm('Keluar dari HP ini? Data di HP ini dihapus; data tim tetap aman di server.')) break;
+      clearTimeout(saveTimer); wiped = true;
+      const dev = M.dev; localStorage.removeItem(KEY); localStorage.setItem(META, JSON.stringify(Object.assign(emptyMeta(), { dev }))); location.reload(); break;
     }
+    case 'myPin': myPinSheet(); break;
+    case 'savePin': savePin(); break;
+    case 'stDone': {
+      const d = cur.date; if (!M.me) break;
+      set(`done:${d}:${M.me.id}`, Date.now()); scheduleSync(200); renderStDone();
+      toast('Laporan ditandai selesai. Terima kasih!'); break;
+    }
+    case 'uNew': userSheet(null); break;
+    case 'uEdit': userSheet((USERS && USERS.list || []).find(u => u.id === id)); break;
+    case 'uSave': saveUser(); break;
+    case 'uPin': resetUserPin(id); break;
+    case 'uActive': toggleUser(id); break;
+    case 'uReload': USERS = null; render(); break;
+    case 'copyPin': {
+      const t = `Akun aplikasi Stok Dapur ${S.name}\nLink: ${location.origin + location.pathname}\nNama: ${el.dataset.name}\nPIN: ${el.dataset.pin}\n\nPIN ini rahasia, jangan dipinjamkan. Semua isian tercatat atas nama kamu.`;
+      if (navigator.share) { try { await navigator.share({ text: t }); } catch (e2) { } } else if (await copyText(t)) toast('Pesan disalin');
+      break;
+    }
+    case 'audReload': AUD = null; render(); break;
     case 'scan': if (!navigator.onLine && !tessWorker) { toast('Scan foto perlu internet. Angka tetap bisa diisi manual.'); break; } $('#fileScan').click(); break;
     case 'scSave': scanSave(); break;
     case 'buku': bukuStart(); break;
@@ -1324,7 +1717,7 @@ document.addEventListener('click', async e => {
     case 'install': if (deferredPrompt) { deferredPrompt.prompt(); await deferredPrompt.userChoice; deferredPrompt = null; render(); } break;
     case 'copyLink': if (await copyText(location.origin + location.pathname)) toast('Link disalin'); break;
     case 'shareLink': {
-      const t = `Aplikasi Stok Dapur ${S.name}\n${location.origin + location.pathname}\n\nBuka link, masuk pakai nama kamu & kode akses tim (minta ke owner).`;
+      const t = `Aplikasi Stok Dapur ${S.name}\n${location.origin + location.pathname}\n\nBuka link, masuk pakai nama & PIN pribadi kamu (minta ke owner/admin).`;
       if (navigator.share) { try { await navigator.share({ text: t }); } catch (e2) { } } else if (await copyText(t)) toast('Pesan undangan disalin');
       break;
     }
@@ -1367,6 +1760,7 @@ document.addEventListener('keydown', e => {
     if (all[i + 1]) all[i + 1].focus(); else e.target.blur();
   }
   if (e.key === 'Enter' && e.target.matches('#lgPin, #lgName')) doLogin();
+  if (e.key === 'Enter' && e.target.matches('#pNew2')) savePin();
 });
 document.addEventListener('focusin', e => { if (e.target.matches('input[data-f], input[data-s], #qnum')) setTimeout(() => e.target.select && e.target.select(), 0); });
 document.addEventListener('focusout', () => { setTimeout(() => { const a = document.activeElement; if (pendingRender && !(a && a.matches('input,textarea,select')) && !$('#sheet').classList.contains('on')) render(); }, 150); });
@@ -1377,10 +1771,10 @@ window.addEventListener('online', () => { setNet(); sync(); });
 window.addEventListener('offline', setNet);
 
 /* ---------- mulai ---------- */
-load(); fixStart();
+load(); fixStart(); applyRole();
 if (cur.date < S.start) cur.date = S.start;
-setTab('stok'); setNet();
-if (API && !M.pin) showLogin();
+setTab(isStaff() ? 'input' : 'stok'); setNet();
+if (API && !M.tok) showLogin(M.pin ? 'Aplikasi sekarang memakai akun pribadi: setiap orang masuk dengan nama & PIN sendiri. Minta PIN kamu ke owner/admin.' : '');
 else if (API) sync();
 setInterval(() => { if (document.visibilityState === 'visible') sync(); }, 30000);
 /* ---------- update otomatis ----------
