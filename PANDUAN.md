@@ -18,14 +18,20 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 | | Karyawan | Owner/Admin |
 |---|---|---|
 | Menu yang terlihat | Catat & Lainnya saja | Semua |
-| Catat (masuk, keluar, rusak, event, hitung sisa, catatan) | Hari ini & kemarin, selama belum dicek owner | Semua tanggal |
-| Penjualan, resep, laporan, stok buku | Tidak bisa melihat | Ya |
+| Catat (masuk, keluar, rusak, event, catatan) | Hari ini & kemarin, sampai laporan ditandai selesai atau dicek owner | Semua tanggal, kapan saja |
+| Awal & Sisa | Otomatis, tidak bisa diubah | Bisa diubah (Stok awal / Hitung Fisik) |
+| Hitung fisik | Tidak | Ya |
+| Penjualan, resep, laporan | Tidak bisa melihat | Ya |
 | Kelola akun, monitoring karyawan | Tidak | Ya |
 
 - Aturan ini dijaga **server**, bukan cuma disembunyikan di aplikasi, jadi tidak bisa diakali dari HP.
-- Karyawan **tidak melihat stok buku/sisa** saat mengisi, supaya hitung sisa benar-benar dihitung (bukan disalin). Aplikasi yang membandingkan.
-- Begitu owner memberi status **Sesuai** atau **Janggal** di Catat, tanggal itu **terkunci** untuk karyawan.
-- Selesai mengisi, karyawan menekan **Selesai — laporan sudah lengkap**. Owner melihat siapa dan jam berapa.
+- Karyawan cukup mengisi **Masuk, Keluar, Rusak, Event**. **Awal** dan **Sisa** dihitung otomatis: Sisa = Awal + Masuk − Keluar − Rusak − Event, dan Sisa hari ini jadi Awal besok. Ini mengurangi salah hitung manual.
+- Yang dipantau: **Masuk** dicocokkan dengan belanja, **Keluar** dicocokkan dengan penjualan struk × resep (Laporan → Kontrol dan Laporan → Karyawan).
+- Kalau owner mengisi **Hitung Fisik** atau mengubah **Stok awal**, angka itu yang dipakai sebagai Awal hari berikutnya.
+- Selesai mengisi, karyawan menekan **Selesai — laporan sudah lengkap**. Sejak itu tanggal tersebut **terkunci** untuk semua karyawan. Tanggal juga terkunci kalau owner memberi status **Sesuai/Janggal**.
+- Kalau ada yang salah setelah terkunci, karyawan menekan **Ajukan revisi**: pilih barang, kolom, angka yang benar, dan alasannya (atau tulis bebas).
+- Owner melihat permintaan itu di atas halaman **Catat** → **Terapkan** (angka langsung diganti), **Tolak**, atau **Sudah ditangani**. Karyawan melihat statusnya di bawah halaman Catat.
+- Owner bisa membuka lagi tanggal yang terkunci lewat **Buka lagi untuk karyawan** di bagian Status cek.
 - Akun dibuat di **Lainnya → Pengguna & akses**: tambah orang, pilih peran, PIN dibuat otomatis dan hanya tampil sekali. Di sana juga bisa membuat PIN baru, mengganti peran, atau menonaktifkan akun (orang itu langsung keluar dari semua HP).
 - Salah PIN 5 kali → akun itu dikunci 15 menit.
 

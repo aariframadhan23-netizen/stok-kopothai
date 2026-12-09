@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.1.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -63,7 +63,7 @@ const ROLE = { admin: 'Owner/Admin', staff: 'Karyawan' };
 function applyRole() { document.body.classList.toggle('staff', isStaff()); }
 // Hapus data tim di HP ini (dipakai saat ganti akun/peran, atau ada isian yang ditolak server).
 function resetData() { S = emptyState(); M.cursor = 0; M.ts = {}; M.log = []; M.by = {}; invalidate(); }
-const BY_KEEP = /^(mv|op|note|done|cek):/;
+const BY_KEEP = /^(mv|op|note|done|cek|rev):/;
 let saveTimer = null, wiped = false;
 function save(now) {
   clearTimeout(saveTimer);
@@ -106,6 +106,7 @@ function applyOp(k, v) {
   else if (t === 'note') dayRec(p[1], true).note = v || '';
   else if (t === 'snote') dayRec(p[1], true).snote = v || '';
   else if (t === 'done') { const dy = dayRec(p[1], true); dy.done = dy.done || {}; if (v) dy.done[p[2]] = v; else delete dy.done[p[2]]; }
+  else if (t === 'rev') { const dy = dayRec(p[1], true); dy.rev = dy.rev || {}; if (v) dy.rev[p[2]] = v; else delete dy.rev[p[2]]; }
   else if (t === 'alias') { const k = p.slice(1).join(':'); if (v) S.alias[k] = v; else delete S.alias[k]; }
   else if (t === 'cfg') { if (p[1] === 'name') S.name = v || 'KO PO THAI'; if (p[1] === 'start') S.cfgStart = v || null; }
 }
@@ -131,7 +132,7 @@ async function api(body) {
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
-const WHY = { izin: 'tidak punya izin', tanggal: 'hanya boleh mengisi hari ini & kemarin', kunci: 'tanggal sudah dicek & dikunci owner', nilai: 'angka tidak valid' };
+const WHY = { izin: 'tidak punya izin', tanggal: 'hanya boleh mengisi hari ini & kemarin', kunci: 'tanggal sudah dicek & dikunci owner', selesai: 'laporan tanggal itu sudah ditandai selesai (ajukan revisi ke owner)', nilai: 'angka tidak valid' };
 // Panggilan server dengan token akun. Sesi tidak berlaku → kembali ke layar masuk.
 async function call(action, extra) {
   const res = await api(Object.assign({ action, tok: M.tok }, extra || {}));
@@ -434,6 +435,7 @@ function vInput(v) {
   const dy = dayRec(cur.date) || { cek: '', note: '' };
   v.innerHTML = `
   ${dateBar()}
+  ${revCard()}
   <div class="seg"><button data-mode="mv" class="${cur.mode === 'mv' ? 'on' : ''}">Masuk & Keluar</button><button data-mode="op" class="${cur.mode === 'op' ? 'on' : ''}">Hitung Fisik</button></div>
   ${cur.mode === 'mv' && SCAN_BUKU ? `<button class="btn gold block scanbtn" data-act="buku"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>Isi dari foto buku stok</button>` : ''}
   <p class="hint">${cur.mode === 'mv' ? 'Isi angka dari buku dapur. <b>Stok awal</b> otomatis dari sisa kemarin (boleh diubah kalau beda). <b>Sisa</b> langsung terhitung & terkirim ke tim.' : 'Isi hasil hitung barang di akhir hari (sisa nyata). Kosongkan kalau tidak dihitung.'}</p>
@@ -445,10 +447,12 @@ function vInput(v) {
   <h3>Status cek & catatan</h3>
   <div class="card">
     ${doneLine(cur.date)}
-    <p class="small muted" style="margin:0 0 6px">Memberi status <b>Sesuai</b> atau <b>Janggal</b> mengunci tanggal ini: karyawan tidak bisa mengubah isiannya lagi.</p>
+    <p class="small muted" style="margin:0 0 6px">Tanggal terkunci untuk karyawan begitu diberi status <b>Sesuai</b>/<b>Janggal</b> atau ditandai selesai oleh karyawan. Owner tetap bisa mengubah semuanya.</p>
+    ${API && dayLock(cur.date) ? '<button class="btn sm" style="margin-bottom:8px" data-act="unlockDay">Buka lagi untuk karyawan</button>' : ''}
     <div class="seg" id="cekSeg" style="margin-top:0">${Object.entries(CEK).map(([k, n]) => `<button data-cek="${k}" class="${(dy.cek || '') === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     <textarea class="f" id="dayNote" rows="4" placeholder="Catatan: event, barang rusak, salah tulis di buku, dll.">${esc(dy.note || '')}</textarea>
   </div>
+
   <div style="height:16px"></div>`;
   renderInList(); renderIssues();
 }
@@ -490,7 +494,11 @@ function doneLine(d) {
 }
 function updateCard(card) {
   const id = card.dataset.id; const r = R(id, cur.date); const dy = dayRec(cur.date);
-  if (card.classList.contains('st')) { card.classList.toggle('filled', !!(dy && (cur.mode === 'mv' ? dy.mv[id] : dy.op[id] != null))); return; }
+  if (card.classList.contains('st')) {
+    card.classList.toggle('filled', !!(dy && dy.mv[id]));
+    const b = card.querySelector('.sisa b'); b.textContent = fmt(r.book); b.classList.toggle('neg', r.book < 0);
+    return;
+  }
   if (cur.mode === 'mv') {
     const b = card.querySelector('.sisa b'); b.textContent = fmt(r.book); b.classList.toggle('neg', r.book < 0);
     card.classList.toggle('filled', !!(dy && dy.mv[id]));
@@ -1060,6 +1068,7 @@ function describe(o) {
   if (t === 'cek') return `Status cek ${fshort(p[1])}: <b>${CEK[o.v || ''] || esc(o.v)}</b>`;
   if (t === 'note') return `Catatan ${fshort(p[1])} diubah`;
   if (t === 'snote') return `Catatan penjualan ${fshort(p[1])} diubah`;
+  if (t === 'rev') return o.v ? `Revisi ${fshort(p[1])}: ${revText(o.v)} <span class="badge ${REVST[o.v.st] ? REVST[o.v.st][1] : 'b-grey'}">${REVST[o.v.st] ? REVST[o.v.st][0] : ''}</span>` : 'Permintaan revisi dihapus';
   if (t === 'done') return o.v ? `Menandai laporan ${fshort(p[1])} <b>selesai</b>` : `Membatalkan tanda selesai ${fshort(p[1])}`;
   if (t === 'item') return o.v ? `Barang <b>${esc(o.v.name)}</b> disimpan` : 'Barang dihapus';
   if (t === 'menu') return o.v ? `Menu <b>${esc(o.v.name)}</b> disimpan` : 'Menu dihapus';
@@ -1262,7 +1271,7 @@ async function doLogin() {
     }
     // Akun lain dari sebelumnya → data di HP ini dihapus dulu (karyawan tidak boleh mewarisi data owner).
     if (!M.me || M.me.id !== res.me.id) { if (M.me) M.pending = {}; resetData(); }
-    delete M.pin; M.tok = res.tok; M.me = res.me; M.user = res.me.name; save(true); applyRole();
+    delete M.pin; M.tok = res.tok; M.me = res.me; M.dataV = DATA_V; M.user = res.me.name; save(true); applyRole();
     btn.textContent = 'Mengunduh data…';
     const total = res.rev;
     await sync({ progress: c => { msg.textContent = `Mengunduh data… ${Math.min(100, Math.round(c / Math.max(1, total) * 100))}%`; } });
@@ -1309,14 +1318,14 @@ function doRestore(file) {
 function vInputStaff(v) {
   const t = today(), y = addDays(t, -1);
   if (cur.date !== t && cur.date !== y) cur.date = t;
+  cur.mode = 'mv';
   if (!S.items.length) { v.innerHTML = `<div class="pagehead"><h2>Catat</h2></div>${emptyData()}`; return; }
-  const d = cur.date, dy = dayRec(d) || { cek: '', note: '' }, locked = !!dy.cek;
+  const d = cur.date, dy = dayRec(d) || { cek: '', note: '' }, lk = dayLock(d), locked = !!lk;
   v.innerHTML = `
   <div class="pagehead"><div><p class="eyebrow">Laporan dapur</p><h2>Halo, ${esc(M.user)}</h2></div></div>
   <div class="seg st-day">${[[t, 'Hari ini'], [y, 'Kemarin']].map(([x, n]) => `<button data-sday="${x}" class="${d === x ? 'on' : ''}">${n}<small>${fdate(x)}</small></button>`).join('')}</div>
-  ${locked ? `<div class="banner red" style="margin-top:0">🔒 Tanggal ini sudah dicek owner (${esc(CEK[dy.cek] || dy.cek)}). Isian tidak bisa diubah lagi.</div>` : ''}
-  <div class="seg"><button data-mode="mv" class="${cur.mode === 'mv' ? 'on' : ''}">Masuk & Keluar</button><button data-mode="op" class="${cur.mode === 'op' ? 'on' : ''}">Hitung Sisa</button></div>
-  <p class="hint">${cur.mode === 'mv' ? 'Isi jumlah barang yang <b>masuk</b>, <b>keluar</b> (dipakai), <b>rusak</b>, atau untuk <b>event</b>. Langsung tersimpan & terkirim.' : 'Hitung sisa barang di akhir hari, lalu isi angkanya. Kosongkan kalau tidak dihitung.'}</p>
+  ${locked ? `<div class="banner red" style="margin-top:0;flex-wrap:wrap">🔒 ${lk.cek ? `Tanggal ini sudah dicek owner (${esc(CEK[lk.cek] || lk.cek)}).` : `Laporan sudah ditandai selesai oleh ${lk.done.map(([n, t]) => `${esc(n)} jam ${ftime(t)}`).join(', ')}.`} Isian tidak bisa diubah lagi. Ada yang salah? <button class="btn sm" data-act="rvOpen">Ajukan revisi</button></div>` : ''}
+  <p class="hint">Isi jumlah barang yang <b>masuk</b> (datang/belanja), <b>keluar</b> (dipakai), <b>rusak</b>, atau untuk <b>event</b>. <b>Awal</b> dan <b>Sisa</b> terhitung otomatis; Sisa hari ini jadi Awal besok. Langsung tersimpan & terkirim.</p>
   ${searchBox('Cari barang…')}
   ${catChips(`<button class="chip ${cur.filled ? 'on' : ''}" data-act="filled">Yang terisi</button>`)}
   <div class="stack" id="inList"></div>
@@ -1327,38 +1336,104 @@ function vInputStaff(v) {
   renderInList(); renderStDone();
 }
 function renderStaffList(box) {
-  const d = cur.date, dy = dayRec(d), dis = dy && dy.cek ? 'disabled' : '';
+  const d = cur.date, dy = dayRec(d), dis = dayLock(d) ? 'disabled' : '';
   let list = filterItems(activeItems());
-  if (cur.filled) list = list.filter(it => dy && (cur.mode === 'mv' ? dy.mv[it.id] : dy.op[it.id] != null));
+  if (cur.filled) list = list.filter(it => dy && dy.mv[it.id]);
   if (!list.length) { box.innerHTML = '<div class="card empty">Tidak ada barang.</div>'; return; }
   box.innerHTML = list.map(it => {
-    const by = whoFilled(d, it.id, cur.mode === 'op' ? 'op' : '');
+    const by = whoFilled(d, it.id), r = R(it.id, d), m = (dy && dy.mv[it.id]) || {};
     const other = by && by[0] !== M.user ? `<em class="who">✎ ${esc(by[0])}</em>` : '';
-    if (cur.mode === 'mv') {
-      const m = (dy && dy.mv[it.id]) || {};
-      const f = (k, lb) => `<label class="${k}"><span>${lb}</span><input data-f="${k}" inputmode="decimal" enterkeyhint="next" value="${ival(m[k])}" placeholder="0" ${dis}></label>`;
-      return `<div class="card it st ${dy && dy.mv[it.id] ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${other}</div></div>
-        <div class="g5 g4s">${f('in', 'Masuk')}${f('use', 'Keluar')}${f('sp', 'Rusak')}${f('ev', 'Event')}</div></div>`;
-    }
-    const ph = dy && dy.op[it.id] != null ? dy.op[it.id] : '';
-    return `<div class="card it st st-op ${ph !== '' ? 'filled' : ''}" data-id="${it.id}"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${other}</div>
-      <label class="st-ph"><span>Sisa</span><input data-f="ph" inputmode="decimal" enterkeyhint="next" value="${ph === '' ? '' : String(ph).replace('.', ',')}" placeholder="–" ${dis}></label></div>`;
+    const f = (k, lb) => `<label class="${k}"><span>${lb}</span><input data-f="${k}" inputmode="decimal" enterkeyhint="next" value="${ival(m[k])}" placeholder="0" ${dis}></label>`;
+    return `<div class="card it st ${dy && dy.mv[it.id] ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${other}</div>
+      <div class="flow"><span class="sisa">Sisa <b class="${r.book < 0 ? 'neg' : ''}">${fmt(r.book)}</b></span></div></div>
+      <div class="g5 stg"><label class="aw"><span>Awal</span><input value="${String(rnd(r.open)).replace('.', ',')}" readonly tabindex="-1" aria-label="Awal (otomatis)"></label>${f('in', 'Masuk')}${f('use', 'Keluar')}${f('sp', 'Rusak')}${f('ev', 'Event')}</div>
+      ${r.book < 0 ? '<div class="small neg" style="margin-top:6px">Sisa minus. Cek lagi: ada barang masuk yang belum dicatat, atau Keluar salah ketik?</div>' : ''}</div>`;
   }).join('');
 }
+/* ---------- kunci tanggal & permintaan revisi ----------
+   Tanggal terkunci untuk karyawan kalau owner sudah memberi status cek atau ada yang menandai selesai.
+   Setelah itu karyawan hanya bisa mengajukan revisi (rev:TGL:IDAKUN-xxx); owner menerapkan atau menolak. */
+function dayLock(d) {
+  const dy = S.days[d]; if (!dy) return null;
+  const done = Object.entries(dy.done || {}).map(([u, t]) => [(M.by[`done:${d}:${u}`] || [u])[0], t]);
+  return dy.cek || done.length ? { cek: dy.cek, done } : null;
+}
+const FLDX = { in: 'Masuk', use: 'Keluar', sp: 'Rusak', ev: 'Event', ph: 'Hitung sisa' };
+const REVST = { wait: ['menunggu', 'b-gold'], ok: ['diterima', 'b-ok'], no: ['ditolak', 'b-red'] };
+function revText(r) {
+  const nm = r.item ? esc((itemById(r.item) || {}).name || r.item) : '';
+  return (nm ? `<b>${nm}</b> · ${FLDX[r.f] || ''} ${fval(r.old)} → <b>${fval(r.v)}</b> ` : '') + `<span class="muted">“${esc(r.note || '')}”</span>`;
+}
+const revCur = (d, it, f) => { const dy = S.days[d]; if (!dy) return null; if (f === 'ph') return dy.op[it] != null ? dy.op[it] : null; return dy.mv[it] ? +dy.mv[it][f] || 0 : 0; };
 function renderStDone() {
   const box = $('#stDone'); if (!box || !M.me || !isStaff()) return;
-  const d = cur.date, dy = dayRec(d), locked = !!(dy && dy.cek);
+  const d = cur.date, dy = dayRec(d), lk = dayLock(d);
   const mv = new Set(), op = new Set();
   for (const [k, b] of Object.entries(M.by)) {
     if (b[0] !== M.user) continue;
     const p = k.split(':'); if (p[1] !== d || !dy) continue;
     if (p[0] === 'mv' && dy.mv[p[2]]) mv.add(p[2]); else if (p[0] === 'op' && dy.op[p[2]] != null) op.add(p[2]);
   }
-  const done = dy && dy.done && dy.done[M.me.id], n = Object.keys(M.pending).length;
-  box.innerHTML = `<b>Isian kamu · ${fdate(d)}</b><div class="small muted">${mv.size} barang masuk/keluar · ${op.size} hitung sisa</div>
+  const myDone = dy && dy.done && dy.done[M.me.id], n = Object.keys(M.pending).length;
+  const mine = dy && dy.rev ? Object.entries(dy.rev).filter(([k]) => k.startsWith(M.me.id + '-')).sort() : [];
+  box.innerHTML = `<b>Isian kamu · ${fdate(d)}</b><div class="small muted">${mv.size} barang masuk/keluar</div>
   <div class="small ${n ? 'goldc' : 'okc'}" style="margin:8px 0">${n ? `⏳ ${n} isian menunggu internet. Jangan keluar dari aplikasi dulu.` : '✓ Semua isian sudah terkirim ke server.'}</div>
-  ${done ? `<div class="banner ok" style="margin:0">✓ Ditandai selesai jam ${ftime(done)}. Masih bisa diubah sampai dicek owner.</div>` : locked ? '' : '<button class="btn gold block" data-act="stDone">Selesai — laporan sudah lengkap</button>'}`;
+  ${lk ? `${myDone ? `<div class="banner ok" style="margin:0 0 8px">✓ Kamu menandai laporan selesai jam ${ftime(myDone)}.</div>` : ''}<button class="btn block" data-act="rvOpen">Ajukan revisi ke owner</button>`
+    : '<button class="btn gold block" data-act="stDone">Selesai — laporan sudah lengkap</button><p class="small muted" style="margin:6px 0 0">Setelah ditandai selesai, isian tanggal ini terkunci. Perubahan berikutnya lewat permintaan revisi ke owner.</p>'}
+  ${mine.length ? `<div style="margin-top:12px"><b class="small">Permintaan revisi kamu</b>${mine.map(([, r]) => `<div class="issue"><span class="badge ${(REVST[r.st] || REVST.wait)[1]}">${(REVST[r.st] || REVST.wait)[0]}</span><div>${revText(r)}</div></div>`).join('')}</div>` : ''}`;
 }
+function revSheet() {
+  const d = cur.date;
+  openSheet('Ajukan revisi · ' + fdate(d), `<div class="stack">
+    <p class="small muted" style="margin:0">Owner akan menerima atau menolak permintaan ini. Kamu bisa lihat statusnya di bawah halaman Catat.</p>
+    <div><label class="fl">Barang</label><select class="f" id="rvItem"><option value="">– Lainnya (tulis di alasan) –</option>${activeItems().map(i => `<option value="${i.id}">${esc(i.name)} (${esc(i.unit)})</option>`).join('')}</select></div>
+    <div id="rvFWrap"><label class="fl">Kolom</label><select class="f" id="rvF">${Object.entries(FLDX).filter(([k]) => k !== 'ph' || !isStaff()).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
+    <div class="small muted" id="rvNow"></div>
+    <div id="rvVWrap"><label class="fl">Angka yang benar</label><input class="f" id="rvV" inputmode="decimal" placeholder="mis. 20"></div>
+    <div><label class="fl">Alasan</label><textarea class="f" id="rvNote" rows="2" maxlength="300" placeholder="mis. salah ketik, seharusnya 20"></textarea></div>
+    <p class="small muted" id="rvMsg" style="margin:0"></p>
+    <button class="btn pri block" data-act="rvSend">Kirim ke owner</button></div>`);
+  updRvNow();
+}
+function updRvNow() {
+  const it = $('#rvItem').value, f = $('#rvF').value, box = $('#rvNow');
+  $('#rvFWrap').style.display = $('#rvVWrap').style.display = it ? '' : 'none';
+  if (!it) { box.textContent = 'Pilih barangnya, atau tulis revisinya di kolom alasan.'; return; }
+  const v = revCur(cur.date, it, f); box.textContent = `Isian sekarang: ${v == null ? 'kosong' : fmt(v)}`;
+}
+function revSend() {
+  const d = cur.date, it = $('#rvItem').value, f = $('#rvF').value, raw = $('#rvV').value.trim(), note = $('#rvNote').value.trim(), msg = $('#rvMsg');
+  if (it && raw === '') { msg.textContent = 'Isi angka yang benar.'; return; }
+  if (it && num(raw) < 0) { msg.textContent = 'Angka tidak boleh minus.'; return; }
+  if (!note) { msg.textContent = 'Tulis alasannya.'; return; }
+  const val = { item: it, f: it ? f : '', v: it ? num(raw) : null, old: it ? revCur(d, it, f) : null, note, st: 'wait' };
+  set(`rev:${d}:${M.me.id}-${Date.now().toString(36)}`, val); scheduleSync(200);
+  closeSheet(); toast('Permintaan revisi terkirim ke owner'); render();
+}
+function revPending() {
+  const out = [];
+  for (const [d, dy] of Object.entries(S.days)) for (const [id, r] of Object.entries(dy.rev || {}))
+    if (r && r.st === 'wait') out.push({ d, id, r, who: (M.by[`rev:${d}:${id}`] || ['?'])[0] });
+  return out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0);
+}
+function revCard() {
+  if (!API) return '';
+  const L = revPending(); if (!L.length) return '';
+  return `<div class="card rev-card"><b>📝 Permintaan revisi dari karyawan (${L.length})</b>${L.map(x => {
+    const can = x.r.item && x.r.f && x.r.v != null;
+    return `<div class="issue"><span class="badge b-gold">?</span><div class="grow"><b>${esc(x.who)}</b> · ${fshort(x.d)} · ${revText(x.r)}
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${can ? `<button class="btn sm pri" data-act="rvOk" data-d="${x.d}" data-id="${x.id}">Terapkan</button>` : `<button class="btn sm pri" data-act="rvDone" data-d="${x.d}" data-id="${x.id}">Sudah ditangani</button>`}
+      <button class="btn sm" data-act="rvNo" data-d="${x.d}" data-id="${x.id}">Tolak</button>${x.d !== cur.date ? `<button class="btn sm ghost" data-act="rvGo" data-d="${x.d}">Buka ${fshort(x.d)}</button>` : ''}</div></div></div>`;
+  }).join('')}</div>`;
+}
+function revDecide(d, id, act) {
+  const dy = S.days[d], r = dy && dy.rev && dy.rev[id]; if (!r) return;
+  const ops = [];
+  if (act === 'rvOk') ops.push([r.f === 'ph' ? `op:${d}:${r.item}` : `mv:${d}:${r.item}:${r.f}`, r.v]);
+  ops.push([`rev:${d}:${id}`, Object.assign({}, r, { st: act === 'rvNo' ? 'no' : 'ok', rby: M.user, rt: Date.now() })]);
+  setMany(ops); toast(act === 'rvOk' ? 'Revisi diterapkan' : act === 'rvNo' ? 'Revisi ditolak' : 'Ditandai sudah ditangani'); render();
+}
+
 function vMoreStaff(v) {
   const n = Object.keys(M.pending).length;
   v.innerHTML = `<div class="pagehead"><div><p class="eyebrow">Akun</p><h2>Lainnya</h2></div></div>
@@ -1419,7 +1494,7 @@ function vUsers(v) {
   ${ad.length ? `<h3>Owner / Admin</h3><div class="list">${ad.map(row).join('')}</div>` : ''}
   <h3>Hak akses</h3>
   <div class="card small stack">
-    <div><b>Karyawan</b>: hanya menu <b>Catat</b> (masuk, keluar, rusak, event, hitung sisa, catatan) untuk <b>hari ini & kemarin</b>. Tidak melihat penjualan, resep, maupun stok buku. Begitu tanggal diberi status cek (Sesuai/Janggal), isiannya terkunci.</div>
+    <div><b>Karyawan</b>: hanya menu <b>Catat</b> (masuk, keluar, rusak, event, catatan) untuk <b>hari ini & kemarin</b>. Awal & Sisa terhitung otomatis. Tidak melihat penjualan maupun resep. Hitung fisik hanya oleh owner. Begitu laporan ditandai selesai atau diberi status cek, tanggal itu terkunci; perubahan lewat <b>Ajukan revisi</b> yang diterima/ditolak owner.</div>
     <div><b>Owner/Admin</b>: semua menu, termasuk penjualan, resep, laporan, monitoring karyawan, dan kelola akun.</div>
     <div class="muted">Aturan ini dijaga server, jadi tidak bisa diakali dari HP. Setiap isian tercatat atas nama akun pengisinya. Percobaan mengubah yang tidak diizinkan masuk tab DITOLAK di Google Sheet.</div>
   </div><div style="height:16px"></div>`;
@@ -1502,7 +1577,8 @@ function auditDay(day, A) {
   for (const r of rows) {
     const p = person(r), q = r.k.split(':'), t = q[0], prev = lastW[r.k];
     lastW[r.k] = { p, v: r.v, at: r.at };
-    if (t === 'done') { if (r.v) p.done = r.at; continue; }
+    if (t === 'done') continue; // dihitung dari status terakhir di bawah (owner bisa membuka lagi)
+    if (t === 'rev') { if (r.v && r.v.st === 'wait' && !prev) p.revs = (p.revs || 0) + 1; continue; }
     if (t === 'cek' || t === 'sale' || t === 'snote') continue;
     p.n++; if (!p.first) p.first = r.at; p.last = r.at;
     if (t === 'mv') p.mv.add(q[2]); else if (t === 'op') p.op.add(q[2]);
@@ -1511,6 +1587,10 @@ function auditDay(day, A) {
     if (prev && JSON.stringify(prev.v ?? null) !== JSON.stringify(r.v ?? null) && (prev.p !== p || r.at - prev.at > 300000))
       p.edits.push({ r, from: prev.v, by0: prev.p.name, other: prev.p !== p });
     if (iso(new Date(r.at)) > day) p.late++;
+  }
+  for (const [k, w] of Object.entries(lastW)) {
+    const q = k.split(':'); if (q[0] !== 'done' || !w.v) continue;
+    const u = users.find(x => x.id === q[2]); person({ u: q[2], by: u ? u.name : q[2] }).done = w.at;
   }
   (A.rej || []).forEach(r => { if (iso(new Date(r.at)) === day) person(r).rej.push(r); }); // menurut hari percobaan
   const sold = salesTotal(day) > 0, missing = [];
@@ -1532,7 +1612,7 @@ function auditDay(day, A) {
     w.p.ph.tot++;
     if (Math.abs(r.adj) < 0.01) w.p.ph.ok++; else w.p.ph.bad.push({ id: q[2], ph: r.close, book: r.book, adj: r.adj });
   }
-  const people = Object.values(P).filter(p => p.n || p.rej.length || p.done)
+  const people = Object.values(P).filter(p => p.n || p.rej.length || p.done || p.revs)
     .sort((a, b) => (a.role === 'staff' ? 0 : 1) - (b.role === 'staff' ? 0 : 1) || b.n - a.n);
   return { people, missing, sold, rows };
 }
@@ -1556,6 +1636,7 @@ function personCard(p) {
       ${p.edits.length ? `<span class="badge b-gold">${p.edits.length} diubah${others ? ` (${others} milik orang lain)` : ''}</span>` : ''}
       ${p.late ? `<span class="badge b-grey">${p.late} diisi besoknya</span>` : ''}
       ${p.rej.length ? `<span class="badge b-red">${p.rej.length} ditolak</span>` : ''}
+      ${p.revs ? `<span class="badge b-blue">${p.revs} minta revisi</span>` : ''}
     </div>
     ${det.length ? `<details class="det"><summary>Lihat detail (${det.length})</summary>${det.join('')}</details>` : '<div class="small okc" style="margin-top:8px">✓ Tidak ada yang janggal.</div>'}
   </div>`;
@@ -1682,8 +1763,19 @@ document.addEventListener('click', async e => {
     case 'savePin': savePin(); break;
     case 'stDone': {
       const d = cur.date; if (!M.me) break;
-      set(`done:${d}:${M.me.id}`, Date.now()); scheduleSync(200); renderStDone();
+      if (!confirm(`Tandai laporan ${fdate(d)} selesai?\n\nSetelah ini isian tanggal itu TIDAK BISA DIUBAH lagi oleh karyawan. Kalau nanti ada yang salah, ajukan revisi ke owner.`)) break;
+      set(`done:${d}:${M.me.id}`, Date.now()); scheduleSync(200); render();
       toast('Laporan ditandai selesai. Terima kasih!'); break;
+    }
+    case 'rvOpen': revSheet(); break;
+    case 'rvSend': revSend(); break;
+    case 'rvOk': case 'rvNo': case 'rvDone': revDecide(el.dataset.d, id, act); break;
+    case 'rvGo': cur.date = el.dataset.d; invalidate(); render(); window.scrollTo(0, 0); break;
+    case 'unlockDay': {
+      const d = cur.date, dy = dayRec(d); if (!dy) break;
+      if (!confirm(`Buka lagi ${fdate(d)} untuk karyawan? Status cek dikosongkan dan tanda selesai dihapus, jadi karyawan bisa mengubah isian lagi.`)) break;
+      const ops = Object.keys(dy.done || {}).map(u => [`done:${d}:${u}`, null]); if (dy.cek) ops.push([`cek:${d}`, '']);
+      setMany(ops); toast('Tanggal dibuka lagi untuk karyawan'); render(); break;
     }
     case 'uNew': userSheet(null); break;
     case 'uEdit': userSheet((USERS && USERS.list || []).find(u => u.id === id)); break;
@@ -1752,6 +1844,7 @@ document.addEventListener('change', e => {
   if (t.id === 'fileScan' && t.files[0]) { const f = t.files[0]; t.value = ''; runScan(f); return; }
   if (t.id === 'fileBuku' && t.files.length) { const fs = [...t.files]; t.value = ''; if (BUKU) bukuAdd(fs); return; }
   if (t.id === 'fileRestore' && t.files[0]) { doRestore(t.files[0]); t.value = ''; }
+  if (t.id === 'rvItem' || t.id === 'rvF') updRvNow();
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.matches('input[data-f], input[data-s]')) {
@@ -1772,6 +1865,9 @@ window.addEventListener('offline', setNet);
 
 /* ---------- mulai ---------- */
 load(); fixStart(); applyRole();
+// 3.1: HP karyawan sekarang menerima riwayat stok lengkap (untuk Awal & Sisa otomatis) → unduh ulang sekali.
+const DATA_V = 2;
+if (M.me && M.dataV !== DATA_V) { if (isStaff()) { resetData(); fixStart(); } M.dataV = DATA_V; save(true); }
 if (cur.date < S.start) cur.date = S.start;
 setTab(isStaff() ? 'input' : 'stok'); setNet();
 if (API && !M.tok) showLogin(M.pin ? 'Aplikasi sekarang memakai akun pribadi: setiap orang masuk dengan nama & PIN sendiri. Minta PIN kamu ke owner/admin.' : '');
