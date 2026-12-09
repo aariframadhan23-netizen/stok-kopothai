@@ -33,7 +33,7 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 - Owner melihat permintaan itu di atas halaman **Catat** → **Terapkan** (angka langsung diganti), **Tolak**, atau **Sudah ditangani**. Karyawan melihat statusnya di bawah halaman Catat.
 - Owner bisa membuka lagi tanggal yang terkunci lewat **Buka lagi untuk karyawan** di bagian Status cek.
 - Akun dibuat di **Lainnya → Pengguna & akses**: tambah orang, pilih peran, PIN dibuat otomatis dan hanya tampil sekali. Di sana juga bisa membuat PIN baru, mengganti peran, atau menonaktifkan akun (orang itu langsung keluar dari semua HP).
-- Salah PIN 5 kali → akun itu dikunci 15 menit.
+- Salah PIN tidak dibatasi: bisa langsung dicoba lagi.
 
 ## Tanpa internet
 - Setelah pernah dibuka sekali, aplikasi tetap bisa dipakai tanpa sinyal.
