@@ -184,6 +184,20 @@ label.fl{display:block;font-size:12px;color:var(--muted);margin:12px 0 5px;font-
 .g4 label.in input{background:#F4F7EF}
 .g4 label.sp input,.g4 label.ev input{background:#FCF8F6}
 .it.filled{border-color:#C6D2B8;box-shadow:inset 3px 0 0 var(--green),var(--shadow)}
+.it.st.todo{box-shadow:inset 3px 0 0 var(--yellow),var(--shadow)}
+.it.gone{opacity:0;transform:scale(.97);transition:.2s}
+.stf{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.stf:empty{display:none}
+.stw{font-size:12.5px;color:var(--amber);background:var(--yellow-soft);border-radius:8px;padding:6px 8px;line-height:1.35}
+.ckbtn{align-self:flex-start}
+.ckok{font-size:12.5px;font-weight:700;color:var(--ok)}
+.cktodo{font-size:12.5px;font-weight:700;color:var(--red)}
+.b-grey{background:var(--grey-soft);color:var(--muted);margin-left:6px;font-size:11px;vertical-align:2px}
+.prog{padding:12px 14px}
+.prog-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-size:14px}
+.prog-h .chip{margin:0}
+.prog .bar{height:8px;border-radius:99px;background:var(--grey-soft);overflow:hidden}
+.prog .bar i{display:block;height:100%;background:var(--green);border-radius:99px;transition:width .3s}
 .op{display:grid;grid-template-columns:1fr 110px 1fr;gap:8px;align-items:end;margin-top:10px}
 .op .bx{font-size:12px;color:var(--muted)}
 .op .bx b{display:block;font-size:16px;color:var(--ink)}

@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '3.1.0';
+const APP_VERSION = '3.2.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -97,6 +97,7 @@ function applyOp(k, v) {
   } else if (t === 'open') { if (v == null) delete S.open[p[1]]; else S.open[p[1]] = +v || 0; }
   else if (t === 'mv') {
     const dy = dayRec(p[1], true); const id = p[2], f = p[3];
+    (dy.ck || (dy.ck = {}))[id] = 1;
     const m = dy.mv[id] || (dy.mv[id] = { in: 0, use: 0, ev: 0, sp: 0 });
     m[f] = +v || 0;
     if (!m.in && !m.use && !m.ev && !m.sp) delete dy.mv[id];
@@ -490,13 +491,15 @@ const whoTag = (d, id, only) => { const b = API && whoFilled(d, id, only); retur
 function doneLine(d) {
   const dy = dayRec(d); const ds = dy && dy.done ? Object.entries(dy.done) : [];
   if (!ds.length) return '';
-  return `<div class="banner ok" style="margin:0 0 10px">✓ Laporan ditandai selesai oleh ${ds.map(([u, t]) => `<b>${esc((M.by[`done:${d}:${u}`] || [u])[0])}</b> ${ftime(t)}`).join(', ')}</div>`;
+  const { todo, of } = ckList(d);
+  return `<div class="banner ok" style="margin:0 0 10px;display:block">✓ Laporan ditandai selesai oleh ${ds.map(([u, t]) => `<b>${esc((M.by[`done:${d}:${u}`] || [u])[0])}</b> ${ftime(t)}`).join(', ')} · ${of - todo.length}/${of} barang dicek</div>`;
 }
 function updateCard(card) {
   const id = card.dataset.id; const r = R(id, cur.date); const dy = dayRec(cur.date);
   if (card.classList.contains('st')) {
-    card.classList.toggle('filled', !!(dy && dy.mv[id]));
+    const ck = isCk(cur.date, id); card.classList.toggle('filled', ck); card.classList.toggle('todo', !ck);
     const b = card.querySelector('.sisa b'); b.textContent = fmt(r.book); b.classList.toggle('neg', r.book < 0);
+    card.querySelector('.stf').innerHTML = stFoot(id, cur.date); renderProg();
     return;
   }
   if (cur.mode === 'mv') {
@@ -1325,9 +1328,10 @@ function vInputStaff(v) {
   <div class="pagehead"><div><p class="eyebrow">Laporan dapur</p><h2>Halo, ${esc(M.user)}</h2></div></div>
   <div class="seg st-day">${[[t, 'Hari ini'], [y, 'Kemarin']].map(([x, n]) => `<button data-sday="${x}" class="${d === x ? 'on' : ''}">${n}<small>${fdate(x)}</small></button>`).join('')}</div>
   ${locked ? `<div class="banner red" style="margin-top:0;flex-wrap:wrap">🔒 ${lk.cek ? `Tanggal ini sudah dicek owner (${esc(CEK[lk.cek] || lk.cek)}).` : `Laporan sudah ditandai selesai oleh ${lk.done.map(([n, t]) => `${esc(n)} jam ${ftime(t)}`).join(', ')}.`} Isian tidak bisa diubah lagi. Ada yang salah? <button class="btn sm" data-act="rvOpen">Ajukan revisi</button></div>` : ''}
-  <p class="hint">Isi jumlah barang yang <b>masuk</b> (datang/belanja), <b>keluar</b> (dipakai), <b>rusak</b>, atau untuk <b>event</b>. <b>Awal</b> dan <b>Sisa</b> terhitung otomatis; Sisa hari ini jadi Awal besok. Langsung tersimpan & terkirim.</p>
+  <p class="hint">Cek <b>setiap barang</b>: isi yang <b>masuk</b> (datang/belanja), <b>keluar</b> (dipakai), <b>rusak</b>, atau untuk <b>event</b>. Kalau tidak ada perubahan atau stok habis, ketuk <b>✓ Tidak ada</b>. <b>Awal</b> dan <b>Sisa</b> terhitung otomatis.</p>
   ${searchBox('Cari barang…')}
-  ${catChips(`<button class="chip ${cur.filled ? 'on' : ''}" data-act="filled">Yang terisi</button>`)}
+  <div class="card prog" id="stProg"></div>
+  ${catChips()}
   <div class="stack" id="inList"></div>
   <h3>Catatan untuk owner</h3>
   <div class="card"><textarea class="f" id="dayNote" rows="3" ${locked ? 'disabled' : ''} placeholder="mis. barang rusak, ada event, barang datang telat…">${esc(dy.note || '')}</textarea></div>
@@ -1336,19 +1340,67 @@ function vInputStaff(v) {
   renderInList(); renderStDone();
 }
 function renderStaffList(box) {
-  const d = cur.date, dy = dayRec(d), dis = dayLock(d) ? 'disabled' : '';
+  const d = cur.date, dy = dayRec(d), lk = !!dayLock(d);
   let list = filterItems(activeItems());
-  if (cur.filled) list = list.filter(it => dy && dy.mv[it.id]);
-  if (!list.length) { box.innerHTML = '<div class="card empty">Tidak ada barang.</div>'; return; }
+  if (cur.todo) list = list.filter(it => !isCk(d, it.id));
+  renderProg();
+  if (!list.length) { box.innerHTML = cur.todo ? '<div class="card empty okc"><b>✓ Semua barang sudah dicek.</b></div>' : '<div class="card empty">Tidak ada barang.</div>'; return; }
   box.innerHTML = list.map(it => {
-    const by = whoFilled(d, it.id), r = R(it.id, d), m = (dy && dy.mv[it.id]) || {};
+    const by = whoFilled(d, it.id), r = R(it.id, d), m = (dy && dy.mv[it.id]) || {}, ck = isCk(d, it.id);
     const other = by && by[0] !== M.user ? `<em class="who">✎ ${esc(by[0])}</em>` : '';
-    const f = (k, lb) => `<label class="${k}"><span>${lb}</span><input data-f="${k}" inputmode="decimal" enterkeyhint="next" value="${ival(m[k])}" placeholder="0" ${dis}></label>`;
-    return `<div class="card it st ${dy && dy.mv[it.id] ? 'filled' : ''}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${other}</div>
+    const f = (k, lb) => `<label class="${k}"><span>${lb}</span><input data-f="${k}" inputmode="decimal" enterkeyhint="next" value="${ival(m[k])}" placeholder="0" ${lk ? 'disabled' : ''}></label>`;
+    return `<div class="card it st ${ck ? 'filled' : 'todo'}" data-id="${it.id}"><div class="it-h"><div class="nm">${esc(it.name)}<small>${esc(it.unit)}</small>${r.open <= 0 ? '<span class="badge b-grey">Habis</span>' : ''}${other}</div>
       <div class="flow"><span class="sisa">Sisa <b class="${r.book < 0 ? 'neg' : ''}">${fmt(r.book)}</b></span></div></div>
       <div class="g5 stg"><label class="aw"><span>Awal</span><input value="${String(rnd(r.open)).replace('.', ',')}" readonly tabindex="-1" aria-label="Awal (otomatis)"></label>${f('in', 'Masuk')}${f('use', 'Keluar')}${f('sp', 'Rusak')}${f('ev', 'Event')}</div>
-      ${r.book < 0 ? '<div class="small neg" style="margin-top:6px">Sisa minus. Cek lagi: ada barang masuk yang belum dicatat, atau Keluar salah ketik?</div>' : ''}</div>`;
+      <div class="stf">${stFoot(it.id, d)}</div></div>`;
   }).join('');
+}
+/* ---------- cek kelengkapan isian karyawan ----------
+   Barang dianggap sudah dicek kalau ada isian apa pun hari itu (termasuk 0 lewat tombol "Tidak ada").
+   Angka yang jauh dari biasanya (median 14 hari terakhir) diberi peringatan supaya salah ketik ketahuan. */
+const isCk = (d, id) => { const dy = S.days[d]; return !!(dy && ((dy.ck && dy.ck[id]) || dy.mv[id])); };
+function ckList(d) { const its = activeItems(); return { todo: its.filter(it => !isCk(d, it.id)), of: its.length }; }
+function oddVal(id, d, f) {
+  const dy = S.days[d], v = dy && dy.mv[id] ? +dy.mv[id][f] || 0 : 0; if (!v) return null;
+  const xs = [];
+  for (let i = 1; i <= 14; i++) { const p = S.days[addDays(d, -i)]; const x = p && p.mv[id] ? +p.mv[id][f] || 0 : 0; if (x > 0) xs.push(x); }
+  if (xs.length < 3) return null;
+  xs.sort((a, b) => a - b); const med = xs[Math.floor(xs.length / 2)];
+  if (v >= med * 3 && v - med >= 5) return { v, med, hi: true };
+  if (f === 'use' && med >= 8 && v * 4 <= med) return { v, med, hi: false };
+  return null;
+}
+function stWarns(id, d) {
+  const r = R(id, d), w = [];
+  if (r.book < 0) w.push('Sisa minus. Ada barang masuk yang belum dicatat, atau Keluar salah ketik?');
+  for (const f of ['in', 'use', 'sp', 'ev']) { const o = oddVal(id, d, f); if (o) w.push(`${FLD[f]} ${fmt(o.v)} jauh ${o.hi ? 'lebih besar' : 'lebih kecil'} dari biasanya (sekitar ${fmt(o.med)}). Sudah benar?`); }
+  return w;
+}
+function stFoot(id, d) {
+  const w = stWarns(id, d), lk = !!dayLock(d), habis = R(id, d).open <= 0;
+  return `${w.map(x => `<div class="stw">⚠️ ${x}</div>`).join('')}${isCk(d, id) ? '<span class="ckok">✓ Sudah dicek</span>'
+    : lk ? '<span class="cktodo">Belum dicek</span>' : `<button class="btn sm ckbtn" data-act="nil">✓ ${habis ? 'Tetap habis, tidak ada yang masuk' : 'Tidak ada masuk/keluar'}</button>`}`;
+}
+function renderProg() {
+  const box = $('#stProg'); if (!box) return;
+  const d = cur.date, { todo, of } = ckList(d), n = of - todo.length;
+  box.innerHTML = `<div class="prog-h"><b>${n} dari ${of} barang sudah dicek</b>${todo.length ? `<button class="chip ${cur.todo ? 'on' : ''}" data-act="todo">Belum dicek (${todo.length})</button>` : '<span class="okc small"><b>✓ Lengkap</b></span>'}</div>
+    <div class="bar"><i style="width:${of ? Math.round(n / of * 100) : 0}%"></i></div>`;
+}
+function doneSheet() {
+  const d = cur.date, { todo } = ckList(d);
+  const odd = activeItems().map(it => [it, stWarns(it.id, d)]).filter(([, w]) => w.length);
+  openSheet('Tandai selesai · ' + fdate(d), `<div class="stack">
+    ${todo.length ? `<div class="banner red" style="margin:0;display:block"><b>${todo.length} barang belum dicek:</b><div class="small" style="margin-top:4px">${todo.map(it => esc(it.name)).join(', ')}</div></div>` : '<div class="banner ok" style="margin:0">✓ Semua barang sudah dicek.</div>'}
+    ${odd.length ? `<div class="banner" style="margin:0;display:block"><b>Cek lagi angka ini:</b>${odd.map(([it, w]) => `<div class="small" style="margin-top:4px"><b>${esc(it.name)}</b>: ${w.join(' ')}</div>`).join('')}</div>` : ''}
+    ${todo.length || odd.length ? '<button class="btn gold block" data-act="stBack">Kembali & periksa</button>' : ''}
+    ${todo.length ? `<button class="btn block" data-act="stNil">Semua ${todo.length} barang itu memang tidak ada masuk/keluar, tandai selesai</button>` : `<button class="btn ${odd.length ? '' : 'gold'} block" data-act="stOk">${odd.length ? 'Angkanya sudah benar, tandai selesai' : 'Tandai selesai'}</button>`}
+    <p class="small muted" style="margin:0">Setelah ditandai selesai, isian tanggal ini tidak bisa diubah lagi oleh karyawan. Kalau nanti ada yang salah, ajukan revisi ke owner.</p></div>`);
+}
+function markDone(d, nil) {
+  if (nil && nil.length) setMany(nil.map(it => [`mv:${d}:${it.id}:in`, 0]));
+  set(`done:${d}:${M.me.id}`, Date.now()); scheduleSync(200); closeSheet(); render();
+  toast('Laporan ditandai selesai. Terima kasih!');
 }
 /* ---------- kunci tanggal & permintaan revisi ----------
    Tanggal terkunci untuk karyawan kalau owner sudah memberi status cek atau ada yang menandai selesai.
@@ -1368,15 +1420,10 @@ const revCur = (d, it, f) => { const dy = S.days[d]; if (!dy) return null; if (f
 function renderStDone() {
   const box = $('#stDone'); if (!box || !M.me || !isStaff()) return;
   const d = cur.date, dy = dayRec(d), lk = dayLock(d);
-  const mv = new Set(), op = new Set();
-  for (const [k, b] of Object.entries(M.by)) {
-    if (b[0] !== M.user) continue;
-    const p = k.split(':'); if (p[1] !== d || !dy) continue;
-    if (p[0] === 'mv' && dy.mv[p[2]]) mv.add(p[2]); else if (p[0] === 'op' && dy.op[p[2]] != null) op.add(p[2]);
-  }
+  const { todo, of } = ckList(d);
   const myDone = dy && dy.done && dy.done[M.me.id], n = Object.keys(M.pending).length;
   const mine = dy && dy.rev ? Object.entries(dy.rev).filter(([k]) => k.startsWith(M.me.id + '-')).sort() : [];
-  box.innerHTML = `<b>Isian kamu · ${fdate(d)}</b><div class="small muted">${mv.size} barang masuk/keluar</div>
+  box.innerHTML = `<b>Isian kamu · ${fdate(d)}</b><div class="small muted">${of - todo.length} dari ${of} barang sudah dicek</div>
   <div class="small ${n ? 'goldc' : 'okc'}" style="margin:8px 0">${n ? `⏳ ${n} isian menunggu internet. Jangan keluar dari aplikasi dulu.` : '✓ Semua isian sudah terkirim ke server.'}</div>
   ${lk ? `${myDone ? `<div class="banner ok" style="margin:0 0 8px">✓ Kamu menandai laporan selesai jam ${ftime(myDone)}.</div>` : ''}<button class="btn block" data-act="rvOpen">Ajukan revisi ke owner</button>`
     : '<button class="btn gold block" data-act="stDone">Selesai — laporan sudah lengkap</button><p class="small muted" style="margin:6px 0 0">Setelah ditandai selesai, isian tanggal ini terkunci. Perubahan berikutnya lewat permintaan revisi ke owner.</p>'}
@@ -1761,11 +1808,20 @@ document.addEventListener('click', async e => {
     }
     case 'myPin': myPinSheet(); break;
     case 'savePin': savePin(); break;
-    case 'stDone': {
-      const d = cur.date; if (!M.me) break;
-      if (!confirm(`Tandai laporan ${fdate(d)} selesai?\n\nSetelah ini isian tanggal itu TIDAK BISA DIUBAH lagi oleh karyawan. Kalau nanti ada yang salah, ajukan revisi ke owner.`)) break;
-      set(`done:${d}:${M.me.id}`, Date.now()); scheduleSync(200); render();
-      toast('Laporan ditandai selesai. Terima kasih!'); break;
+    case 'stDone': if (M.me) doneSheet(); break;
+    case 'stOk': if (M.me && !dayLock(cur.date)) markDone(cur.date); break;
+    case 'stNil': {
+      const d = cur.date, { todo } = ckList(d); if (!M.me || dayLock(d)) break;
+      if (!confirm(`Yakin ${todo.length} barang ini tidak ada masuk/keluar sama sekali hari ini?\n\n${todo.map(it => it.name).join(', ')}`)) break;
+      markDone(d, todo); break;
+    }
+    case 'stBack': closeSheet(); cur.todo = ckList(cur.date).todo.length > 0; cur.cat = 'all'; cur.q = ''; render(); { const l = $('#stProg'); if (l) l.scrollIntoView({ behavior: 'smooth', block: 'start' }); } break;
+    case 'todo': cur.todo = !cur.todo; render(); break;
+    case 'nil': {
+      const card = el.closest('.it'); if (!card || dayLock(cur.date)) break;
+      set(`mv:${cur.date}:${card.dataset.id}:in`, 0); updateCard(card); renderStDone();
+      if (cur.todo) setTimeout(() => { card.classList.add('gone'); setTimeout(renderInList, 220); }, 250);
+      break;
     }
     case 'rvOpen': revSheet(); break;
     case 'rvSend': revSend(); break;
@@ -1866,7 +1922,7 @@ window.addEventListener('offline', setNet);
 /* ---------- mulai ---------- */
 load(); fixStart(); applyRole();
 // 3.1: HP karyawan sekarang menerima riwayat stok lengkap (untuk Awal & Sisa otomatis) → unduh ulang sekali.
-const DATA_V = 2;
+const DATA_V = 3;
 if (M.me && M.dataV !== DATA_V) { if (isStaff()) { resetData(); fixStart(); } M.dataV = DATA_V; save(true); }
 if (cur.date < S.start) cur.date = S.start;
 setTab(isStaff() ? 'input' : 'stok'); setNet();

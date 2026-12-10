@@ -26,6 +26,9 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 
 - Aturan ini dijaga **server**, bukan cuma disembunyikan di aplikasi, jadi tidak bisa diakali dari HP.
 - Karyawan cukup mengisi **Masuk, Keluar, Rusak, Event**. **Awal** dan **Sisa** dihitung otomatis: Sisa = Awal + Masuk − Keluar − Rusak − Event, dan Sisa hari ini jadi Awal besok. Ini mengurangi salah hitung manual.
+- **Setiap barang wajib dicek.** Di atas daftar ada hitungan "41 dari 69 barang sudah dicek" dan tombol **Belum dicek** untuk melihat yang tersisa. Barang tanpa perubahan atau yang stoknya habis cukup diketuk **✓ Tidak ada masuk/keluar** / **✓ Tetap habis**.
+- Angka yang jauh dari biasanya (dibanding 14 hari terakhir, mis. Keluar 210 padahal biasanya 21) dan Sisa minus diberi peringatan kuning.
+- Saat menekan **Selesai**, aplikasi menampilkan barang yang belum dicek dan angka yang perlu dicek ulang. Karyawan bisa kembali memeriksa, atau menyatakan barang sisanya memang tidak ada perubahan. Owner melihat "x/69 barang dicek" di baris laporan selesai.
 - Yang dipantau: **Masuk** dicocokkan dengan belanja, **Keluar** dicocokkan dengan penjualan struk × resep (Laporan → Kontrol dan Laporan → Karyawan).
 - Kalau owner mengisi **Hitung Fisik** atau mengubah **Stok awal**, angka itu yang dipakai sebagai Awal hari berikutnya.
 - Selesai mengisi, karyawan menekan **Selesai — laporan sudah lengkap**. Sejak itu tanggal tersebut **terkunci** untuk semua karyawan. Tanggal juga terkunci kalau owner memberi status **Sesuai/Janggal**.
