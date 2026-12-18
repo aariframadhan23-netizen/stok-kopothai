@@ -78,7 +78,14 @@ Aplikasi ini menggantikan sheet **UPDATE STOK**, **BON KASIR**, dan **LAPORAN BU
 | Aktivitas | Siapa mengubah apa, dan kapan, dari semua anggota tim. |
 | Karyawan | Monitoring per tanggal: siapa mengisi, jam berapa, sudah tandai selesai atau belum, **cocok resep** (keluar dicatat vs penjualan × resep), **fisik pas** (hitung sisa vs sisa di buku), isian yang diubah (termasuk mengubah isian orang lain), dan percobaan yang **ditolak**. Plus ringkasan 7 hari per orang. |
 
-Ekspor yang tersedia: CSV untuk Excel, ringkasan untuk WhatsApp, dan salin ke sheet UPDATE STOK.
+Ekspor yang tersedia: CSV untuk Excel (tabel lengkap), laporan untuk WhatsApp, dan salin ke sheet UPDATE STOK.
+
+**Laporan WhatsApp** mengikuti format laporan manual owner dan hanya berisi selisih resep per tanggal:
+- **Selisih/Minus** = boros (keluar lebih banyak dari penjualan × resep), **Efisien/Hemat** = kelebihan.
+- **Event/Test Food** dari kolom Event.
+- **NOTE** berisi spoil/rusak dan catatan tanggal itu.
+- Pilih 1 tanggal untuk laporan harian. Pilih **Minggu ini** / **Minggu lalu** (blok 1–7, 8–14, 15–21, 22–28, 29–akhir bulan) untuk laporan mingguan.
+- Tanggal yang penjualannya belum diisi ditulis "Penjualan belum diisi".
 
 ## Di balik layar (untuk owner)
 - Data tim disimpan di Google Sheet **"Database Stok KO PO THAI (jangan diedit manual)"** di akun aariframadhan23@gmail.com, tab **LOG**. Setiap baris berisi satu perubahan dan siapa yang membuatnya.

@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '3.2.0';
+const APP_VERSION = '3.3.0';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -1036,7 +1036,7 @@ function clampRange(a, b) { const l = ledger(); const last = l.dates[l.dates.len
 function vLap(v) {
   if (!cur.rep) { const [a, b] = monthRange(0); cur.rep = { from: a, to: b, p: 'bulan' }; }
   const [a, b] = clampRange(cur.rep.from, cur.rep.to);
-  const P = [['hari', 'Hari ini'], ['7', '7 hari'], ['bulan', 'Bulan ini'], ['lalu', 'Bulan lalu']];
+  const P = [['hari', 'Hari ini'], ['mg', 'Minggu ini'], ['mgl', 'Minggu lalu'], ['7', '7 hari'], ['bulan', 'Bulan ini'], ['lalu', 'Bulan lalu']];
   const SEC = [['ring', 'Stok'], ['kontrol', 'Kontrol'], ['jual', 'Penjualan'], ['akt', 'Aktivitas']].concat(API ? [['staf', 'Karyawan']] : []);
   if (cur.repSec === 'staf') {
     v.innerHTML = `<div class="pagehead"><div><p class="eyebrow">Ringkasan & kontrol</p><h2>Laporan</h2></div></div>
@@ -1053,7 +1053,8 @@ function vLap(v) {
   ${cur.repSec === 'akt' ? '' : `<h3>Ekspor & bagikan</h3>
   <div class="card stack">
     <button class="btn block" data-act="csv">Unduh tabel ini (Excel / CSV)</button>
-    <button class="btn block" data-act="share">Bagikan ringkasan ke WhatsApp</button>
+    <button class="btn block" data-act="share">Bagikan laporan ke WhatsApp</button>
+    <p class="small muted" style="margin:-4px 0 0">Isi: selisih/minus (boros), efisien/hemat, event/test food, dan NOTE (spoil/rusak + catatan). Pilih 1 tanggal untuk laporan harian, atau Minggu ini / Minggu lalu untuk laporan mingguan.</p>
     <div><label class="fl">Salin ke Google Sheet “UPDATE STOK” untuk tanggal</label>
     <div class="row"><input class="f" type="date" id="gsDate" value="${b}" min="${S.start}"><button class="btn pri" data-act="gsheet">Salin</button></div>
     <p class="small muted" style="margin:6px 0 0">Berisi STOK, MASUK, KELUAR, SISA sesuai urutan barang. Tempel di sel STOK baris pertama tanggal itu.</p></div>
@@ -1140,19 +1141,55 @@ async function copyText(t) {
     let ok = false; try { ok = document.execCommand('copy'); } catch (e2) { } ta.remove(); return ok;
   }
 }
-function summaryText(d) {
-  const items = activeItems(); const lines = [`*Laporan Stok ${S.name}*`, fdate(d, 1), ''];
-  const low = items.map(it => [it, status(it)]).filter(([, s]) => ['tipis', 'habis', 'minus'].includes(s.k));
-  lines.push(`*Perlu belanja – stok saat ini (${low.length}):*`); low.forEach(([it, s]) => lines.push(`- ${it.name}: ${fmt(s.st)} ${it.unit} (${s.label})`)); if (!low.length) lines.push('- tidak ada');
-  const ins = items.map(it => [it, R(it.id, d)]).filter(([, r]) => r.in);
-  lines.push('', '*Barang masuk:*'); ins.forEach(([it, r]) => lines.push(`- ${it.name}: +${fmt(r.in)} ${it.unit}`)); if (!ins.length) lines.push('- tidak ada');
-  const sp = items.map(it => [it, R(it.id, d)]).filter(([, r]) => r.sp || r.ev);
-  if (sp.length) { lines.push('', '*Event / rusak:*'); sp.forEach(([it, r]) => lines.push(`- ${it.name}: ${[r.ev ? 'event ' + fmt(r.ev) : '', r.sp ? 'rusak ' + fmt(r.sp) : ''].filter(Boolean).join(', ')} ${it.unit}`)); }
-  const iss = dayIssues(d).filter(x => x.t !== 'blue');
-  if (iss.length) { lines.push('', '*Perlu dicek:*'); iss.forEach(x => lines.push(`- ${x.it.name}: ${x.msg}`)); }
-  lines.push('', `Penjualan: ${fmt(salesTotal(d))} porsi${addTotal(d) ? ` + ${fmt(addTotal(d))} additional` : ''} · Status cek: ${CEK[(S.days[d] || {}).cek || '']}`);
-  const sn = ((S.days[d] || {}).snote || '').trim(); if (sn) lines.push(`Catatan penjualan: ${sn}`);
-  return lines.join('\n');
+/* ---------- laporan WhatsApp (format laporan manual owner) ----------
+   Per tanggal hanya selisih resep: Selisih/Minus (boros) dan Efisien/Hemat (kelebihan), plus Event/Test Food.
+   NOTE berisi spoil/rusak dan catatan tanggal itu. 1 tanggal = laporan harian, lebih = laporan mingguan.
+   Tabel lengkap tetap lewat Unduh tabel (Excel / CSV). */
+const BULAN = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
+const wnum = n => String(rnd(Math.abs(n))).replace('.', ',');
+const wunit = it => { const u = String(it.unit || '').trim().toUpperCase(); return /^(GR|GRAM|G)$/.test(u) ? 'gr' : u === 'ML' ? 'ml' : /^(KG|LTR|LITER|L)$/.test(u) ? ' ' + u.toLowerCase() : ''; };
+const wname = s => String(s).split(' / ').pop().toLowerCase().replace(/(^|[\s(\/-])([a-z])/g, (m, p, c) => p + c.toUpperCase()); // "EGG / TELUR" → "Telur"
+function waDay(d) {
+  const L = [], sold = salesTotal(d) > 0;
+  if (sold) {
+    const nd = need(d);
+    const rows = [...recipeItemIds()].map(id => [itemById(id), rnd((nd[id] || 0) - R(id, d).use)]).filter(([it, x]) => it && it.active !== false && Math.abs(x) >= 0.01);
+    rows.filter(([, x]) => x < 0).forEach(([it, x]) => L.push(`- Selisih/Minus ${wname(it.name)} -${wnum(x)}${wunit(it)}`));
+    rows.filter(([, x]) => x > 0).forEach(([it, x]) => L.push(`- Efisien/Hemat ${wname(it.name)} +${wnum(x)}${wunit(it)}`));
+  } else L.push('- Penjualan belum diisi');
+  const ev = activeItems().map(it => [it, R(it.id, d).ev]).filter(([, x]) => x);
+  if (ev.length) { L.push('*Event/Test Food*'); ev.forEach(([it, x]) => L.push(`- ${wname(it.name)} ${wnum(x)}${wunit(it)}`)); }
+  if (sold && !L.length) L.push('- Pas, tidak ada selisih');
+  return L;
+}
+function waNote(d) {
+  const sp = activeItems().map(it => [it, R(it.id, d).sp]).filter(([, x]) => x).map(([it, x]) => `Spoil/Rusak ${wname(it.name)} ${wnum(x)}${wunit(it)}`);
+  const n = ((S.days[d] || {}).note || '').trim();
+  return sp.concat(n ? [n] : []);
+}
+function waReport(a, b) {
+  const da = pd(a), db = pd(b), ds = [];
+  for (let d = a; d <= b; d = addDays(d, 1)) ds.push(d);
+  if (a === b) {
+    const nt = waNote(a);
+    return [`*LAPORAN UPDATE STOCK TANGGAL ${da.getDate()} ${BULAN[da.getMonth()]}*`, '', ...waDay(a), '', nt.length ? 'NOTE:\n' + nt.map(x => '- ' + x).join('\n') : 'NOTE: -'].join('\n');
+  }
+  const same = da.getMonth() === db.getMonth() && da.getFullYear() === db.getFullYear();
+  const head = same ? `${da.getDate()} - ${db.getDate()} ${BULAN[db.getMonth()]} ${db.getFullYear()}` : `${da.getDate()} ${BULAN[da.getMonth()]} - ${db.getDate()} ${BULAN[db.getMonth()]} ${db.getFullYear()}`;
+  const L = [`*LAPORAN UPDATE STOCK MINGGUAN TANGGAL ${head}*`, ''];
+  const tg = d => `Tgl ${pd(d).getDate()}${same ? '' : ' ' + MON[pd(d).getMonth()]}`;
+  ds.forEach(d => { L.push(`${tg(d)} :`, ...waDay(d), ''); });
+  const notes = ds.map(d => [d, waNote(d)]).filter(([, n]) => n.length);
+  L.push(notes.length ? 'NOTE :\n' + notes.map(([d, n]) => `${tg(d)}:\n` + n.map(x => '- ' + x.replace(/\n+/g, '\n  ')).join('\n')).join('\n\n') : 'NOTE :-');
+  return L.join('\n');
+}
+/* blok mingguan seperti laporan manual: 1–7, 8–14, 15–21, 22–28, 29–akhir bulan */
+function weekBlock(d, off) {
+  const x = pd(d); let k = Math.min(4, Math.floor((x.getDate() - 1) / 7)) + off, y = x.getFullYear(), m = x.getMonth();
+  while (k < 0) { m--; if (m < 0) { m = 11; y--; } k += 5; }
+  const a = new Date(y, m, k * 7 + 1), last = new Date(y, m + 1, 0).getDate();
+  const b = new Date(y, m, k === 4 ? last : k * 7 + 7);
+  return [iso(a), iso(b)];
 }
 
 /* ================= LAINNYA ================= */
@@ -1735,7 +1772,7 @@ document.addEventListener('click', async e => {
   const ck = e.target.closest('[data-cek]'); if (ck) { set(`cek:${cur.date}`, ck.dataset.cek); $$('#cekSeg button').forEach(b => b.classList.toggle('on', b === ck)); return; }
   const pr = e.target.closest('[data-preset]'); if (pr) {
     const p = pr.dataset.preset; let a, b;
-    if (p === 'hari') a = b = today(); else if (p === '7') { b = today(); a = addDays(b, -6); } else if (p === 'bulan') [a, b] = monthRange(0); else [a, b] = monthRange(-1);
+    if (p === 'hari') a = b = today(); else if (p === '7') { b = today(); a = addDays(b, -6); } else if (p === 'mg') [a, b] = weekBlock(today(), 0); else if (p === 'mgl') [a, b] = weekBlock(today(), -1); else if (p === 'bulan') [a, b] = monthRange(0); else [a, b] = monthRange(-1);
     cur.rep = { from: a, to: b, p }; render(); return;
   }
   const sc = e.target.closest('[data-sec]'); if (sc) { cur.repSec = sc.dataset.sec; render(); return; }
@@ -1872,7 +1909,7 @@ document.addEventListener('click', async e => {
     case 'sdec': case 'sinc': { const row = el.closest('.mi'); const inp = row.querySelector('input'); setSale(row.dataset.mid, num(inp.value) + (act === 'sinc' ? 1 : -1), row); break; }
     case 'csv': if (repCSV) { download(repCSV.name + '.csv', '﻿' + csvText(repCSV.rows), 'text/csv;charset=utf-8'); toast('File CSV diunduh'); } break;
     case 'share': {
-      const d = cur.rep ? clampRange(cur.rep.from, cur.rep.to)[1] : today(); const t = summaryText(d);
+      const [a, b] = cur.rep ? clampRange(cur.rep.from, cur.rep.to) : [today(), today()]; const t = waReport(a, b);
       if (navigator.share) { try { await navigator.share({ text: t }); } catch (e2) { } } else if (await copyText(t)) toast('Ringkasan disalin. Tempel di WhatsApp.');
       break;
     }
