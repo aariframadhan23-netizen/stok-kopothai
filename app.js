@@ -5,7 +5,7 @@
    • Tetap jalan tanpa internet: perubahan disimpan di HP dan
      dikirim otomatis begitu ada sinyal.
    ========================================================== */
-const APP_VERSION = '3.3.0';
+const APP_VERSION = '3.3.1';
 const API = window.KPT_API || '';
 const KEY = 'kpt-stok-v2', META = 'kpt-meta-v2';
 const $ = (s, r = document) => r.querySelector(s);
@@ -1054,7 +1054,7 @@ function vLap(v) {
   <div class="card stack">
     <button class="btn block" data-act="csv">Unduh tabel ini (Excel / CSV)</button>
     <button class="btn block" data-act="share">Bagikan laporan ke WhatsApp</button>
-    <p class="small muted" style="margin:-4px 0 0">Isi: selisih/minus (boros), efisien/hemat, event/test food, dan NOTE (spoil/rusak + catatan). Pilih 1 tanggal untuk laporan harian, atau Minggu ini / Minggu lalu untuk laporan mingguan.</p>
+    <p class="small muted" style="margin:-4px 0 0">Isi per tanggal: selisih/minus (boros), efisien/hemat, spoil/rusak, event/test food. NOTE berisi catatan. Pilih 1 tanggal untuk laporan harian, atau Minggu ini / Minggu lalu untuk laporan mingguan.</p>
     <div><label class="fl">Salin ke Google Sheet “UPDATE STOK” untuk tanggal</label>
     <div class="row"><input class="f" type="date" id="gsDate" value="${b}" min="${S.start}"><button class="btn pri" data-act="gsheet">Salin</button></div>
     <p class="small muted" style="margin:6px 0 0">Berisi STOK, MASUK, KELUAR, SISA sesuai urutan barang. Tempel di sel STOK baris pertama tanggal itu.</p></div>
@@ -1142,8 +1142,8 @@ async function copyText(t) {
   }
 }
 /* ---------- laporan WhatsApp (format laporan manual owner) ----------
-   Per tanggal hanya selisih resep: Selisih/Minus (boros) dan Efisien/Hemat (kelebihan), plus Event/Test Food.
-   NOTE berisi spoil/rusak dan catatan tanggal itu. 1 tanggal = laporan harian, lebih = laporan mingguan.
+   Per tanggal: Selisih/Minus (boros), Efisien/Hemat (kelebihan), Spoil/Rusak, lalu Event/Test Food.
+   NOTE berisi catatan tanggal itu. 1 tanggal = laporan harian, lebih = laporan mingguan.
    Tabel lengkap tetap lewat Unduh tabel (Excel / CSV). */
 const BULAN = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
 const wnum = n => String(rnd(Math.abs(n))).replace('.', ',');
@@ -1157,16 +1157,13 @@ function waDay(d) {
     rows.filter(([, x]) => x < 0).forEach(([it, x]) => L.push(`- Selisih/Minus ${wname(it.name)} -${wnum(x)}${wunit(it)}`));
     rows.filter(([, x]) => x > 0).forEach(([it, x]) => L.push(`- Efisien/Hemat ${wname(it.name)} +${wnum(x)}${wunit(it)}`));
   } else L.push('- Penjualan belum diisi');
+  activeItems().map(it => [it, R(it.id, d).sp]).filter(([, x]) => x).forEach(([it, x]) => L.push(`- Spoil/Rusak ${wname(it.name)} ${wnum(x)}${wunit(it)}`));
   const ev = activeItems().map(it => [it, R(it.id, d).ev]).filter(([, x]) => x);
   if (ev.length) { L.push('*Event/Test Food*'); ev.forEach(([it, x]) => L.push(`- ${wname(it.name)} ${wnum(x)}${wunit(it)}`)); }
   if (sold && !L.length) L.push('- Pas, tidak ada selisih');
   return L;
 }
-function waNote(d) {
-  const sp = activeItems().map(it => [it, R(it.id, d).sp]).filter(([, x]) => x).map(([it, x]) => `Spoil/Rusak ${wname(it.name)} ${wnum(x)}${wunit(it)}`);
-  const n = ((S.days[d] || {}).note || '').trim();
-  return sp.concat(n ? [n] : []);
-}
+function waNote(d) { const n = ((S.days[d] || {}).note || '').trim(); return n ? [n] : []; }
 function waReport(a, b) {
   const da = pd(a), db = pd(b), ds = [];
   for (let d = a; d <= b; d = addDays(d, 1)) ds.push(d);

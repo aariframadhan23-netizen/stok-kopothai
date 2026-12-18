@@ -82,8 +82,9 @@ Ekspor yang tersedia: CSV untuk Excel (tabel lengkap), laporan untuk WhatsApp, d
 
 **Laporan WhatsApp** mengikuti format laporan manual owner dan hanya berisi selisih resep per tanggal:
 - **Selisih/Minus** = boros (keluar lebih banyak dari penjualan × resep), **Efisien/Hemat** = kelebihan.
+- **Spoil/Rusak** dari kolom Rusak, di daftar tanggal masing-masing.
 - **Event/Test Food** dari kolom Event.
-- **NOTE** berisi spoil/rusak dan catatan tanggal itu.
+- **NOTE** berisi catatan tanggal itu.
 - Pilih 1 tanggal untuk laporan harian. Pilih **Minggu ini** / **Minggu lalu** (blok 1–7, 8–14, 15–21, 22–28, 29–akhir bulan) untuk laporan mingguan.
 - Tanggal yang penjualannya belum diisi ditulis "Penjualan belum diisi".
 
